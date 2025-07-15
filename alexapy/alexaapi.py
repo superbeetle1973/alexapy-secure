@@ -284,6 +284,7 @@ class AlexaAPI:
         login: AlexaLogin,
         uri: str,
         data: Optional[dict[str, str]] = None,
+        additional_headers: Optional[dict[str, str]] = None,
         query: Optional[dict[str, str]] = None,
         sub_domain: Optional[str] = "alexa",
     ) -> ClientResponse:
@@ -341,11 +342,14 @@ class AlexaAPI:
             raise AlexapyLoginError("Login error detected; not contacting API")
         if session.closed:
             raise AlexapyLoginError("Session is closed")
+        headers = login._headers.copy()
+        if additional_headers:
+            headers.update(additional_headers)
         response = await getattr(session, method)(
             url,
             json=data,
             # cookies=login._cookies,
-            headers=login._headers,
+            headers=headers,
             ssl=login._ssl,
         )
         _LOGGER.debug(
@@ -1340,9 +1344,18 @@ class AlexaAPI:
             int((time.time() + 24 * 3600) * 1000) if end_time is None else end_time
         )
         response = await AlexaAPI._static_request(
-            "get",
+            "post",
             login,
-            "/alexa-privacy/apd/rvh/customer-history-records",
+            "/alexa-privacy/apd/rvh/customer-history-records-v2",
+            data={"previousRequestToken": None},
+            additional_headers={
+                "anti-csrftoken-a2z": (
+                    login.csrf_token
+                    if login.csrf_token
+                    else await login.get_csrf_token()
+                ),
+                "referer": f"https://www.{login.url}",
+            },
             query={
                 "startTime": start_time,
                 "endTime": end_time,
