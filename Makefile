@@ -13,7 +13,7 @@ check_vulns:
 clean:
 	rm -rf dist/ build/ .egg alexapy.egg-info/
 init: setup_env
-	poetry install
+	poetry install --with dev
 lint: black flake8 docstyle pylint typing
 flake8:
 	poetry run flake8 alexapy
@@ -24,7 +24,7 @@ pylint:
 black:
 	poetry run black alexapy
 docs: docstyle
-	poetry export --dev --without-hashes -f requirements.txt --output docs/requirements.txt
+	poetry run pip freeze > docs/requirements.txt
 	echo "alexapy" >> docs/requirements.txt
 	poetry run sphinx-build -b html docs docs/html
 # publish:
