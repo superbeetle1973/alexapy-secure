@@ -2,6 +2,13 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.6 (2025-07-16)
+
+### Fix
+
+* Use new customer-history-records-v2 endpoint ([`2cf095c`](https://gitlab.com/keatontaylor/alexapy/-/commit/2cf095c6344db82270c4874300a3614c336573a5))
+* Replace /api/phoenix with GQL query ([`a4e12d3`](https://gitlab.com/keatontaylor/alexapy/-/commit/a4e12d305bf0c1f4d084b921a590e8f98e59bdfe))
+
 ## v1.29.5 (2024-12-05)
 
 ### Fix
