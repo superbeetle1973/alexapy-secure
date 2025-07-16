@@ -13,7 +13,7 @@ check_vulns:
 clean:
 	rm -rf dist/ build/ .egg alexapy.egg-info/
 init: setup_env
-	poetry install
+	poetry install --with dev
 lint: black flake8 docstyle pylint typing
 flake8:
 	poetry run flake8 alexapy
