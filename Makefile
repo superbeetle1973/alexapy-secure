@@ -24,7 +24,7 @@ pylint:
 black:
 	poetry run black alexapy
 docs: docstyle
-	poetry export --dev --without-hashes -f requirements.txt --output docs/requirements.txt
+	poetry run pip freeze > docs/requirements.txt
 	echo "alexapy" >> docs/requirements.txt
 	poetry run sphinx-build -b html docs docs/html
 # publish:
