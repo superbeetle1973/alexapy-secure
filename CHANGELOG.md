@@ -2,6 +2,12 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.7 (2025-07-17)
+
+### Fix
+
+* Return None if missing keys in responses ([`e592fdc`](https://gitlab.com/keatontaylor/alexapy/-/commit/e592fdc6725852e061b2a7b60f056a5b5b298ecc))
+
 ## v1.29.6 (2025-07-16)
 
 ### Fix
