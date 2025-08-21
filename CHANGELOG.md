@@ -2,6 +2,12 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.8 (2025-08-21)
+
+### Fix
+
+* Handle anti-csrf expiration ([`aac0a1f`](https://gitlab.com/keatontaylor/alexapy/-/commit/aac0a1f64a2f8e3a4bda935ade5284baf75890c2))
+
 ## v1.29.7 (2025-07-17)
 
 ### Fix
