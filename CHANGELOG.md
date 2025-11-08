@@ -2,6 +2,12 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.9 (2025-11-08)
+
+### Fix
+
+* Auth issue after amazon deprecated /api/bootstrap ([`48b1a30`](https://gitlab.com/keatontaylor/alexapy/-/commit/48b1a3063d3dd8b1e780c7258f8caf5aadff817f))
+
 ## v1.29.8 (2025-08-21)
 
 ### Fix
