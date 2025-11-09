@@ -5,7 +5,9 @@
 
 
 import logging
+import pickle
 
+import aiofiles
 import aiohttp
 from aiohttp import web
 
@@ -16,32 +18,26 @@ app = web.Application()
 
 
 async def openfile(name: str = "saved.pickle") -> dict:
-    import pickle
-
-    import aiofiles
-
     saved = {}
     try:
         async with aiofiles.open(name, "rb") as myfile:
             saved = pickle.loads(await myfile.read())
             _LOGGER.debug("Loaded %s: %s", name, saved)
     except (OSError, EOFError) as ex:
-        template = "An exception of type {0} occurred." " Arguments:\n{1!r}"
+        template = "An exception of type {0} occurred. Arguments:\n{1!r}"
         message = template.format(type(ex).__name__, ex.args)
         _LOGGER.debug("Error loading saved file: %s", message)
     return saved
 
 
 def savefile(data: dict, name: str = "saved.pickle") -> bool:
-    import pickle
-
     saved = False
     with open(name, "wb") as myfile:
         try:
             pickle.dump(data, myfile)
             saved = True
         except OSError as ex:
-            template = "An exception of type {0} occurred." " Arguments:\n{1!r}"
+            template = "An exception of type {0} occurred. Arguments:\n{1!r}"
             message = template.format(type(ex).__name__, ex.args)
             _LOGGER.debug("Error saving %s: %s", name, message)
     return saved
@@ -76,7 +72,7 @@ async def websocket_handler(request):
                 else:
                     await ws.send_str(msg.data + "/answer")
             elif msg.type == aiohttp.WSMsgType.ERROR:
-                print("ws connection closed with exception %s" % ws.exception())
+                print(f"ws connection closed with exception {ws.exception()}")
             index += 1
         print("websocket connection closed")
     except KeyboardInterrupt:
