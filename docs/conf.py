@@ -13,7 +13,7 @@
 import os
 import sys
 from pathlib import Path
-from typing import Optional, Type, TypeVar
+from typing import TypeVar
 
 import tomlkit  # type: ignore[import]
 
@@ -27,7 +27,7 @@ _toml = tomlkit.loads((_root / "pyproject.toml").read_text(encoding="utf8"))
 T = TypeVar("T")
 
 
-def find(key: str, default: Optional[T] = None, as_type: type[T] = str) -> Optional[T]:
+def find(key: str, default: T | None = None, as_type: type[T] = str) -> T | None:
     """
     Gets a value from pyproject.toml, or a default.
 

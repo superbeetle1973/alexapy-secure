@@ -9,19 +9,22 @@ https://gitlab.com/keatontaylor/alexapy
 """
 
 import asyncio
+import contextlib
 import json
-from json.decoder import JSONDecodeError
 import logging
 import math
 import random
 import time
-from typing import Any, Optional
+import urllib.parse
+from json.decoder import JSONDecodeError
+from typing import Any, ClassVar
 
-from aiohttp import ClientConnectionError, ClientResponse
 import backoff
+from aiohttp import ClientConnectionError, ClientResponse
 from yarl import URL
 
 from .alexalogin import AlexaLogin
+from .const import CALL_VERSION, GQL_SMARTHOME_QUERY
 from .errors import (
     AlexapyConnectionError,
     AlexapyLoginCloseRequested,
@@ -29,7 +32,6 @@ from .errors import (
     AlexapyTooManyRequestsError,
 )
 from .helpers import _catch_all_exceptions, hide_email
-from .const import GQL_SMARTHOME_QUERY, CALL_VERSION
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,7 +52,6 @@ def _min_expo_wait(min_wait: float):
 
 
 class AlexaAPI:
-    # pylint: disable=too-many-public-methods
     """Class for accessing a specific Alexa device using rest API.
 
     Args:
@@ -59,10 +60,10 @@ class AlexaAPI:
 
     """
 
-    devices: dict[str, Any] = {}
-    wake_words: dict[str, Any] = {}
-    _sequence_queue: dict[Any, list[dict[Any, Any]]] = {}
-    _sequence_lock: dict[Any, asyncio.Lock] = {}
+    devices: ClassVar[dict[str, Any]] = {}
+    wake_words: ClassVar[dict[str, Any]] = {}
+    _sequence_queue: ClassVar[dict[Any, list[dict[Any, Any]]]] = {}
+    _sequence_lock: ClassVar[dict[Any, asyncio.Lock]] = {}
 
     def __init__(self, device, login: AlexaLogin):
         """Initialize Alexa device."""
@@ -80,7 +81,7 @@ class AlexaAPI:
             _LOGGER.warning(
                 (
                     "AlexaLogin session is missing required token: %s "
-                    "This may result in authorization errors, please report if unable to login"
+                    "This may result in authorization errors, please report if unable to login"  # noqa: E501
                 ),
                 ex,
             )
@@ -124,7 +125,7 @@ class AlexaAPI:
     @classmethod
     async def _process_response(
         cls, response: ClientResponse, login: AlexaLogin
-    ) -> Optional[ClientResponse]:
+    ) -> ClientResponse | None:
         """Process a response from _request or static_request.
 
         Args:
@@ -158,8 +159,8 @@ class AlexaAPI:
         self,
         method: str,
         uri: str,
-        data: Optional[dict[str, str]] = None,
-        query: Optional[dict[str, str]] = None,
+        data: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
     ) -> ClientResponse:
         async with self._login._oauth_lock:
             if self._login.expires_in and (self._login.expires_in - time.time() < 0):
@@ -200,7 +201,7 @@ class AlexaAPI:
         )
         if self._login.close_requested:
             _LOGGER.debug(
-                "%s: Login object has been asked to close; ignoring %s request to %s with %s %s",
+                "%s: Login object has been asked to close; ignoring %s request to %s with %s %s",  # noqa: E501
                 hide_email(self._login.email),
                 method,
                 uri,
@@ -241,32 +242,32 @@ class AlexaAPI:
     async def _post_request(
         self,
         uri: str,
-        data: Optional[dict[str, Any]] = None,
-        query: Optional[dict[str, Any]] = None,
+        data: dict[str, Any] | None = None,
+        query: dict[str, Any] | None = None,
     ) -> ClientResponse:
         return await self._request("post", uri, data, query)
 
     async def _put_request(
         self,
         uri: str,
-        data: Optional[dict[str, Any]] = None,
-        query: Optional[dict[str, Any]] = None,
+        data: dict[str, Any] | None = None,
+        query: dict[str, Any] | None = None,
     ) -> ClientResponse:
         return await self._request("put", uri, data, query)
 
     async def _get_request(
         self,
         uri: str,
-        data: Optional[dict[str, Any]] = None,
-        query: Optional[dict[str, Any]] = None,
+        data: dict[str, Any] | None = None,
+        query: dict[str, Any] | None = None,
     ) -> ClientResponse:
         return await self._request("get", uri, data, query)
 
     async def _del_request(
         self,
         uri: str,
-        data: Optional[dict[str, Any]] = None,
-        query: Optional[dict[str, Any]] = None,
+        data: dict[str, Any] | None = None,
+        query: dict[str, Any] | None = None,
     ) -> ClientResponse:
         return await self._request("delete", uri, data, query)
 
@@ -280,14 +281,14 @@ class AlexaAPI:
         # factor = 2,
         logger=__name__,
     )
-    async def _static_request(  # pylint: disable=too-many-positional-arguments
+    async def _static_request(
         method: str,
         login: AlexaLogin,
         uri: str,
-        data: Optional[dict[str, str]] = None,
-        additional_headers: Optional[dict[str, str]] = None,
-        query: Optional[dict[str, str]] = None,
-        sub_domain: Optional[str] = "alexa",
+        data: dict[str, str] | None = None,
+        additional_headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+        sub_domain: str | None = "alexa",
     ) -> ClientResponse:
         async with login._oauth_lock:
             if login.expires_in and (login.expires_in - time.time() < 0):
@@ -315,7 +316,7 @@ class AlexaAPI:
         url: URL = URL("https://" + sub_domain + "." + login.url + uri).update_query(
             query
         )
-        # _LOGGER.debug("%s: %s: Trying static %s: %s : with uri: %s data %s query %s", hide_email(login.email)
+        # _LOGGER.debug("%s: %s: Trying static %s: %s : with uri: %s data %s query %s", hide_email(login.email) # noqa: E501
         #               method,
         #               url,
         #               uri,
@@ -323,7 +324,7 @@ class AlexaAPI:
         #               query)
         if login.close_requested:
             _LOGGER.debug(
-                "%s: Login object has been asked to close; ignoring %s request to %s with %s %s",
+                "%s: Login object has been asked to close; ignoring %s request to %s with %s %s",  # noqa: E501
                 hide_email(login.email),
                 method,
                 uri,
@@ -363,24 +364,23 @@ class AlexaAPI:
             response.content_type,
         )
 
-        if response.status == 401:
-            if await login.test_loggedin():
-                response = await getattr(session, method)(
-                    url,
-                    json=data,
-                    # cookies=login._cookies,
-                    headers=login._headers,
-                    ssl=login._ssl,
-                )
-                _LOGGER.debug(
-                    "Error 401, retried once request: %s: static %s: %s returned %s:%s:%s",
-                    hide_email(login.email),
-                    response.request_info.method,
-                    response.request_info.url,
-                    response.status,
-                    response.reason,
-                    response.content_type,
-                )
+        if response.status == 401 and await login.test_loggedin():
+            response = await getattr(session, method)(
+                url,
+                json=data,
+                # cookies=login._cookies,
+                headers=login._headers,
+                ssl=login._ssl,
+            )
+            _LOGGER.debug(
+                "Error 401, retried once request: %s: static %s: %s returned %s:%s:%s",
+                hide_email(login.email),
+                response.request_info.method,
+                response.request_info.url,
+                response.status,
+                response.reason,
+                response.content_type,
+            )
 
         return await AlexaAPI._process_response(response, login)
 
@@ -426,18 +426,14 @@ class AlexaAPI:
                         )
                     ) and last_node.get("operationPayload", {}).get(
                         "deviceSerialNumber"
-                    ) != new_node.get(
-                        "operationPayload", {}
-                    ).get(
-                        "deviceSerialNumber"
-                    ):
+                    ) != new_node.get("operationPayload", {}).get("deviceSerialNumber"):
                         _LOGGER.debug(
                             "%s: Creating Parallel node",
                             hide_email(self._login.email),
                         )
-                        sequence_json["startNode"][
-                            "@type"
-                        ] = "com.amazon.alexa.behaviors.model.ParallelNode"
+                        sequence_json["startNode"]["@type"] = (
+                            "com.amazon.alexa.behaviors.model.ParallelNode"
+                        )
                 if isinstance(node_data, list):
                     AlexaAPI._sequence_queue[self._login.email].extend(node_data)
                 else:
@@ -484,9 +480,9 @@ class AlexaAPI:
     async def send_sequence(
         self,
         sequence: str,
-        customer_id: Optional[str] = None,
+        customer_id: str | None = None,
         queue_delay: float = 1.5,
-        extra: Optional[dict[Any, Any]] = None,
+        extra: dict[Any, Any] | None = None,
         **kwargs,
     ) -> None:
         """Send sequence command.
@@ -528,7 +524,7 @@ class AlexaAPI:
         Alexa.Calendar.PlayNext
         https://github.com/custom-components/alexa_media_player/wiki#sequence-commands-versions--100
 
-        """
+        """  # noqa: E501
         extra = extra or {}
         operation_payload = {
             "deviceType": self._device._device_type,
@@ -562,7 +558,7 @@ class AlexaAPI:
     async def run_skill(
         self,
         skill_id: str,
-        customer_id: Optional[str] = None,
+        customer_id: str | None = None,
         queue_delay: float = 0,
     ) -> None:
         """Run Alexa skill.
@@ -606,9 +602,9 @@ class AlexaAPI:
     async def run_custom(
         self,
         text: str,
-        customer_id: Optional[str] = None,
+        customer_id: str | None = None,
         queue_delay: float = 0,
-        extra: Optional[dict[Any, Any]] = None,
+        extra: dict[Any, Any] | None = None,
     ) -> None:
         """Run Alexa skill.
 
@@ -639,7 +635,7 @@ class AlexaAPI:
     async def run_routine(
         self,
         utterance: str,
-        customer_id: Optional[str] = None,
+        customer_id: str | None = None,
         queue_delay: float = 1.5,
     ) -> None:
         """Run Alexa automation routine.
@@ -730,14 +726,14 @@ class AlexaAPI:
             )
 
     @_catch_all_exceptions
-    async def play_music(  # pylint: disable=too-many-positional-arguments
+    async def play_music(
         self,
         provider_id: str,
         search_phrase: str,
-        customer_id: Optional[str] = None,
-        timer: Optional[int] = None,
+        customer_id: str | None = None,
+        timer: int | None = None,
         queue_delay: float = 1.5,
-        extra: Optional[dict[Any, Any]] = None,
+        extra: dict[Any, Any] | None = None,
     ) -> None:
         """Play music based on search.
 
@@ -754,7 +750,7 @@ class AlexaAPI:
                                    Must be positive. Defaults to 1.5.
             extra (Dict): Extra dictionary array; functionality undetermined
 
-        """
+        """  # noqa: E501
         extra = extra or {}
         customer_id = self._login.customer_id if customer_id is None else customer_id
         if timer:
@@ -781,9 +777,9 @@ class AlexaAPI:
     async def play_sound(
         self,
         sound_string_id: str,
-        customer_id: Optional[str] = None,
+        customer_id: str | None = None,
         queue_delay: float = 1.5,
-        extra: Optional[dict[Any, Any]] = None,
+        extra: dict[Any, Any] | None = None,
     ) -> None:
         """Play Alexa sound."""
         extra = extra or {}
@@ -798,7 +794,7 @@ class AlexaAPI:
     @_catch_all_exceptions
     async def stop(
         self,
-        customer_id: Optional[str] = None,
+        customer_id: str | None = None,
         queue_delay: float = 1.5,
         all_devices: bool = False,
     ) -> None:
@@ -812,7 +808,7 @@ class AlexaAPI:
                                    (default: {1.5})
             all_devices {bool} -- Whether all devices should be stopped (default: {False})
 
-        """
+        """  # noqa: E501
         kwargs = {}
 
         if all_devices:
@@ -838,9 +834,7 @@ class AlexaAPI:
             **kwargs,
         )
 
-    def process_targets(
-        self, targets: Optional[list[str]] = None
-    ) -> list[dict[str, str]]:
+    def process_targets(self, targets: list[str] | None = None) -> list[dict[str, str]]:
         """Process targets list to generate list of devices.
 
         Keyword Arguments
@@ -885,8 +879,8 @@ class AlexaAPI:
     async def send_tts(
         self,
         message: str,
-        customer_id: Optional[str] = None,
-        targets: Optional[list[str]] = None,
+        customer_id: str | None = None,
+        targets: list[str] | None = None,
         queue_delay: float = 1.5,
     ) -> None:
         """Send message for TTS at speaker.
@@ -945,15 +939,15 @@ class AlexaAPI:
             )
 
     @_catch_all_exceptions
-    async def send_announcement(  # pylint: disable=too-many-positional-arguments
+    async def send_announcement(
         self,
         message: str,
         method: str = "all",
         title: str = "Announcement",
-        customer_id: Optional[str] = None,
-        targets: Optional[list[str]] = None,
+        customer_id: str | None = None,
+        targets: list[str] | None = None,
         queue_delay: float = 1.5,
-        extra: Optional[dict[Any, Any]] = None,
+        extra: dict[Any, Any] | None = None,
     ) -> None:
         """Send announcement to Alexa devices.
 
@@ -1014,13 +1008,13 @@ class AlexaAPI:
         )
 
     @_catch_all_exceptions
-    async def send_mobilepush(  # pylint: disable=too-many-positional-arguments
+    async def send_mobilepush(
         self,
         message: str,
         title: str = "AlexaAPI Message",
-        customer_id: Optional[str] = None,
+        customer_id: str | None = None,
         queue_delay: float = 1.5,
-        extra: Optional[dict[Any, Any]] = None,
+        extra: dict[Any, Any] | None = None,
     ) -> None:
         """Send mobile push to Alexa app.
 
@@ -1053,13 +1047,13 @@ class AlexaAPI:
         )
 
     @_catch_all_exceptions
-    async def send_dropin_notification(  # pylint: disable=too-many-positional-arguments
+    async def send_dropin_notification(
         self,
         message: str,
         title: str = "AlexaAPI Dropin Notification",
-        customer_id: Optional[str] = None,
+        customer_id: str | None = None,
         queue_delay: float = 1.5,
-        extra: Optional[dict[Any, Any]] = None,
+        extra: dict[Any, Any] | None = None,
     ) -> None:
         """Send dropin notification to Alexa app for Alexa device.
 
@@ -1139,7 +1133,7 @@ class AlexaAPI:
     async def set_volume(
         self,
         volume: float,
-        customer_id: Optional[str] = None,
+        customer_id: str | None = None,
         queue_delay: float = 1.5,
     ) -> None:
         """Set volume.
@@ -1180,7 +1174,7 @@ class AlexaAPI:
         await self.set_media({"type": "RepeatCommand", "repeat": setting})
 
     @_catch_all_exceptions
-    async def get_state(self) -> Optional[dict[str, Any]]:
+    async def get_state(self) -> dict[str, Any] | None:
         """Get playing state."""
         response = await self._get_request(
             "/api/np/player",
@@ -1193,7 +1187,7 @@ class AlexaAPI:
         return await response.json(content_type=None) if response else None
 
     @_catch_all_exceptions
-    async def get_wifi_details(self) -> Optional[dict[str, Any]]:
+    async def get_wifi_details(self) -> dict[str, Any] | None:
         """Get wifi details."""
         response = await self._get_request(
             "/api/device-wifi-details",
@@ -1238,7 +1232,7 @@ class AlexaAPI:
 
     @staticmethod
     @_catch_all_exceptions
-    async def get_bluetooth(login) -> Optional[dict[str, Any]]:
+    async def get_bluetooth(login) -> dict[str, Any] | None:
         """Get paired bluetooth devices."""
         response = await AlexaAPI._static_request(
             "get", login, "/api/bluetooth", query={"cached": "false"}
@@ -1269,7 +1263,7 @@ class AlexaAPI:
 
     @staticmethod
     @_catch_all_exceptions
-    async def get_devices(login: AlexaLogin) -> Optional[dict[str, Any]]:
+    async def get_devices(login: AlexaLogin) -> dict[str, Any] | None:
         """Identify all Alexa devices."""
         response = await AlexaAPI._static_request(
             "get", login, "/api/devices-v2/device", query=None
@@ -1283,7 +1277,7 @@ class AlexaAPI:
 
     @staticmethod
     @_catch_all_exceptions
-    async def get_wake_words(login: AlexaLogin) -> Optional[dict[str, Any]]:
+    async def get_wake_words(login: AlexaLogin) -> dict[str, Any] | None:
         """Get the wake words for the devices."""
         response = await AlexaAPI._static_request(
             "get", login, "/api/wake-word", query={"cached": "true"}
@@ -1297,7 +1291,7 @@ class AlexaAPI:
 
     @staticmethod
     @_catch_all_exceptions
-    async def find_wake_word(login: AlexaLogin, serial: str) -> Optional[str]:
+    async def find_wake_word(login: AlexaLogin, serial: str) -> str | None:
         """Find the wake word associated to a device."""
         wake_words = (
             AlexaAPI.wake_words[login.email]
@@ -1318,16 +1312,21 @@ class AlexaAPI:
 
     @staticmethod
     @_catch_all_exceptions
-    async def get_authentication(login: AlexaLogin) -> Optional[dict[str, Any]]:
+    async def get_authentication(login: AlexaLogin) -> dict[str, Any] | None:
         """Get authentication json."""
         response = await AlexaAPI._static_request(
-            "get", login, f"/api/users/me?platform=ios&version={CALL_VERSION}", query=None
+            "get",
+            login,
+            f"/api/users/me?platform=ios&version={CALL_VERSION}",
+            query=None,
         )
         if response:
             json_resp = await response.json(content_type=None)
             return {
                 "authenticated": True,
-                "canAccessPrimeMusicContent": json_resp.get("canAccessPrimeMusicContent", True),
+                "canAccessPrimeMusicContent": json_resp.get(
+                    "canAccessPrimeMusicContent", True
+                ),
                 "customerEmail": json_resp.get("email"),
                 "customerId": json_resp.get("id"),
                 "customerName": json_resp.get("fullName"),
@@ -1338,10 +1337,10 @@ class AlexaAPI:
     @_catch_all_exceptions
     async def get_customer_history_records(
         login: AlexaLogin,
-        start_time: Optional[int] = None,
-        end_time: Optional[int] = None,
-        max_record_size: Optional[int] = 1,
-    ) -> Optional[dict[str, Any]]:
+        start_time: int | None = None,
+        end_time: int | None = None,
+        max_record_size: int | None = 1,
+    ) -> dict[str, Any] | None:
         """Get customer history records."""
         start_time = (
             int((time.time() - 24 * 3600) * 1000) if start_time is None else start_time
@@ -1355,8 +1354,7 @@ class AlexaAPI:
         }
         # The anti-csrf token expires after 24 hours
         if login.csrf_token is None or (
-            int(time.time()) - login.csrf_token_created_at
-            > 60 * 60 * 24
+            int(time.time()) - login.csrf_token_created_at > 60 * 60 * 24
         ):
             extra_headers["anti-csrftoken-a2z"] = await login.get_csrf_token()
 
@@ -1386,10 +1384,8 @@ class AlexaAPI:
             conv_parts = {}
             if record["voiceHistoryRecordItems"]:
                 for item in record["voiceHistoryRecordItems"]:
-                    conv_parts[item["recordItemType"]] = (
-                        conv_parts[item["recordItemType"]]
-                        if item["recordItemType"] in conv_parts
-                        else []
+                    conv_parts[item["recordItemType"]] = conv_parts.get(
+                        item["recordItemType"], []
                     )
                     conv_parts[item["recordItemType"]].append(item)
 
@@ -1397,9 +1393,7 @@ class AlexaAPI:
 
             record_key = record["recordKey"].split("#")
             o["deviceType"] = record_key[2] if record_key[2] else None
-            o["creationTimestamp"] = (
-                record["timestamp"] if "timestamp" in record else None
-            )
+            o["creationTimestamp"] = record.get("timestamp", None)
             o["deviceSerialNumber"] = record_key[3]
             o["description"] = {"summary": ""}
             o["utteranceType"] = record["utteranceType"]
@@ -1452,7 +1446,7 @@ class AlexaAPI:
     @_catch_all_exceptions
     async def get_activities(
         login: AlexaLogin, items: int = 10
-    ) -> Optional[dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """Get activities json."""
         response = await AlexaAPI._static_request(
             "get",
@@ -1465,7 +1459,7 @@ class AlexaAPI:
 
     @staticmethod
     @_catch_all_exceptions
-    async def get_device_preferences(login: AlexaLogin) -> Optional[dict[str, Any]]:
+    async def get_device_preferences(login: AlexaLogin) -> dict[str, Any] | None:
         """Identify all Alexa device preferences."""
         response = await AlexaAPI._static_request(
             "get", login, "/api/device-preferences", query={}
@@ -1476,7 +1470,7 @@ class AlexaAPI:
     @_catch_all_exceptions
     async def get_automations(
         login: AlexaLogin, items: int = 1000
-    ) -> Optional[dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """Identify all Alexa automations."""
         response = await AlexaAPI._static_request(
             "get", login, "/api/behaviors/v2/automations", query={"limit": items}
@@ -1487,7 +1481,7 @@ class AlexaAPI:
     @_catch_all_exceptions
     async def get_last_device_serial(
         login: AlexaLogin, items: int = 10
-    ) -> Optional[dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """Identify the last device's serial number and last summary.
 
         This will search the [last items] activity records and find the latest
@@ -1506,10 +1500,8 @@ class AlexaAPI:
                     and last_activity["description"]["summary"]
                     and last_activity["utteranceType"] != "DEVICE_ARBITRATION"
                 ):
-                    try:
+                    with contextlib.suppress(AttributeError, JSONDecodeError):
                         summary = last_activity["description"]["summary"]
-                    except (AttributeError, JSONDecodeError):
-                        pass
                     return {
                         "serialNumber": (last_activity["deviceSerialNumber"]),
                         "timestamp": last_activity["creationTimestamp"],
@@ -1551,7 +1543,7 @@ class AlexaAPI:
     @_catch_all_exceptions
     async def get_guard_state(
         login: AlexaLogin, entity_id: str
-    ) -> Optional[dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """Get state of Alexa guard.
 
         Args:
@@ -1567,9 +1559,9 @@ class AlexaAPI:
     @_catch_all_exceptions
     async def get_entity_state(
         login: AlexaLogin,
-        entity_ids: Optional[list[str]] = None,
-        appliance_ids: Optional[list[str]] = None,
-    ) -> Optional[dict[str, Any]]:
+        entity_ids: list[str] | None = None,
+        appliance_ids: list[str] | None = None,
+    ) -> dict[str, Any] | None:
         """Get the current state of multiple appliances.
 
         Note that this can take both entity_ids and appliance_ids.
@@ -1583,7 +1575,7 @@ class AlexaAPI:
 
         Returns json
 
-        """
+        """  # noqa: E501
         state_requests = []
         if entity_ids is not None:
             for entity_id in entity_ids:
@@ -1607,7 +1599,7 @@ class AlexaAPI:
     @_catch_all_exceptions
     async def static_set_guard_state(
         login: AlexaLogin, entity_id: str, state: str
-    ) -> Optional[dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """Set state of Alexa guard.
 
         Args:
@@ -1641,14 +1633,14 @@ class AlexaAPI:
 
     @staticmethod
     @_catch_all_exceptions
-    async def set_light_state(  # pylint: disable=too-many-positional-arguments
+    async def set_light_state(
         login: AlexaLogin,
         entity_id: str,
         power_on: bool = True,
-        brightness: Optional[int] = None,
-        color_name: Optional[str] = None,
-        color_temperature_name: Optional[str] = None,
-    ) -> Optional[dict[str, Any]]:
+        brightness: int | None = None,
+        color_name: str | None = None,
+        color_temperature_name: str | None = None,
+    ) -> dict[str, Any] | None:
         """Set state of a light.
 
         Args:
@@ -1661,7 +1653,7 @@ class AlexaAPI:
 
         Returns json
 
-        """
+        """  # noqa: E501
         control_requests = [
             {
                 "entityId": entity_id,
@@ -1718,7 +1710,7 @@ class AlexaAPI:
 
     @staticmethod
     @_catch_all_exceptions
-    async def get_devices_gql(login: AlexaLogin) -> Optional[dict[str, Any]]:
+    async def get_devices_gql(login: AlexaLogin) -> dict[str, Any] | None:
         """Get devices of the Alexa network.
 
         Args:
@@ -1737,7 +1729,7 @@ class AlexaAPI:
 
     @staticmethod
     @_catch_all_exceptions
-    async def get_network_details(login: AlexaLogin) -> Optional[dict[str, Any]]:
+    async def get_network_details(login: AlexaLogin) -> dict[str, Any] | None:
         """Get the network of devices that Alexa is aware of.
 
         Args:
@@ -1762,7 +1754,7 @@ class AlexaAPI:
 
     @staticmethod
     @_catch_all_exceptions
-    async def get_notifications(login: AlexaLogin) -> Optional[dict[str, Any]]:
+    async def get_notifications(login: AlexaLogin) -> dict[str, Any] | None:
         """Get Alexa notifications.
 
         Args:
@@ -1782,7 +1774,7 @@ class AlexaAPI:
 
     @staticmethod
     @_catch_all_exceptions
-    async def set_notifications(login: AlexaLogin, data) -> Optional[dict[str, Any]]:
+    async def set_notifications(login: AlexaLogin, data) -> dict[str, Any] | None:
         """Update Alexa notification.
 
         Args:
@@ -1801,7 +1793,7 @@ class AlexaAPI:
 
     @staticmethod
     @_catch_all_exceptions
-    async def get_dnd_state(login: AlexaLogin) -> Optional[dict[str, Any]]:
+    async def get_dnd_state(login: AlexaLogin) -> dict[str, Any] | None:
         """Get Alexa DND states.
 
         Args:
@@ -1825,7 +1817,6 @@ class AlexaAPI:
         response = await AlexaAPI._static_request(
             "get", login, "/api/activities", query={"size": items, "offset": -1}
         )
-        import urllib.parse  # pylint: disable=import-outside-toplevel
 
         completed = True
         result = await response.json(content_type=None) if response else None
@@ -1924,7 +1915,7 @@ class AlexaAPI:
 
     @staticmethod
     @_catch_all_exceptions
-    async def ping(login: AlexaLogin) -> Optional[dict[str, Any]]:
+    async def ping(login: AlexaLogin) -> dict[str, Any] | None:
         """Ping.
 
         Args:
