@@ -2,6 +2,93 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.9 (2025-11-08)
+
+### Fix
+
+* Auth issue after amazon deprecated /api/bootstrap ([`48b1a30`](https://gitlab.com/keatontaylor/alexapy/-/commit/48b1a3063d3dd8b1e780c7258f8caf5aadff817f))
+
+## v1.29.8 (2025-08-21)
+
+### Fix
+
+* Handle anti-csrf expiration ([`aac0a1f`](https://gitlab.com/keatontaylor/alexapy/-/commit/aac0a1f64a2f8e3a4bda935ade5284baf75890c2))
+
+## v1.29.7 (2025-07-17)
+
+### Fix
+
+* Return None if missing keys in responses ([`e592fdc`](https://gitlab.com/keatontaylor/alexapy/-/commit/e592fdc6725852e061b2a7b60f056a5b5b298ecc))
+
+## v1.29.6 (2025-07-16)
+
+### Fix
+
+* Use new customer-history-records-v2 endpoint ([`2cf095c`](https://gitlab.com/keatontaylor/alexapy/-/commit/2cf095c6344db82270c4874300a3614c336573a5))
+* Replace /api/phoenix with GQL query ([`a4e12d3`](https://gitlab.com/keatontaylor/alexapy/-/commit/a4e12d305bf0c1f4d084b921a590e8f98e59bdfe))
+
+## v1.29.5 (2024-12-05)
+
+### Fix
+
+* Bump aiofiles to version 24.1.0 ([`8c0d926`](https://gitlab.com/keatontaylor/alexapy/-/commit/8c0d926d50d9dbf6c484930d129e49d05ae33ca3))
+
+## v1.29.4 (2024-10-31)
+
+### Fix
+
+* Fix errorbox.list_item.find("span") parsing ([`bc655c7`](https://gitlab.com/keatontaylor/alexapy/-/commit/bc655c715d512731b35f1fcfe98b47f17633c282))
+* Add minimum wait for exponential backoff ([`abf7b6f`](https://gitlab.com/keatontaylor/alexapy/-/commit/abf7b6f515dd1bb227d4ebf31f97f47ca5ffe236))
+* Swap save_cookiefile calls with finalize_login ([`4a7b9b5`](https://gitlab.com/keatontaylor/alexapy/-/commit/4a7b9b52bc46ea0904ea4d90cde0123d28791b91))
+* Use offline_access scope ([`81561ec`](https://gitlab.com/keatontaylor/alexapy/-/commit/81561ec23564cb4281d0aa3b8f5ad91d85e23713))
+
+## v1.29.3 (2024-10-19)
+
+### Fix
+
+* Fix login loop issue ([`1825583`](https://gitlab.com/keatontaylor/alexapy/-/commit/18255832673fd7e7639c114766e7aa4e74ffe42f))
+* Import ssl.create_default_context at top level ([`390a734`](https://gitlab.com/keatontaylor/alexapy/-/commit/390a73464f87b7f5173333aa833cc02d6a27aedc))
+* Import ssl.create_default_context ([`407ae41`](https://gitlab.com/keatontaylor/alexapy/-/commit/407ae41544bf94c25c790bd8f3472623dd1e4546))
+* Run aiohttp.cookiejar load/save functions in executor loop ([`de2aed5`](https://gitlab.com/keatontaylor/alexapy/-/commit/de2aed5b7f834a19aa268e6b444ef8c7273da972))
+* TypeError: can only concatenate str (not "NoneType") to str #2515 ([`1490fff`](https://gitlab.com/keatontaylor/alexapy/-/commit/1490fff9547056c776e348a5124d13fdcc593da0))
+
+## v1.29.2 (2024-09-11)
+
+### Fix
+
+* Fix partitioned cookies via cookies.Morsel patch ([`c100ec7`](https://gitlab.com/keatontaylor/alexapy/-/commit/c100ec7af61726532276132dc31d4cca35912725))
+
+## v1.29.1 (2024-09-04)
+
+### Fix
+
+* Http2connect for amazon.ca ([`04d59f5`](https://gitlab.com/keatontaylor/alexapy/-/commit/04d59f5dd6af1adc2e7dabb3205c71b05f4f19fb))
+
+## v1.29.0 (2024-08-19)
+
+### Feature
+
+* Add `async def delete_cookiefile()` ([`3801bd0`](https://gitlab.com/keatontaylor/alexapy/-/commit/3801bd09e050feead0a7916bd161771a18d1c170))
+
+## v1.28.2 (2024-08-08)
+
+### Fix
+
+* Fix cookie and domain validation for non .com domains ([`1325271`](https://gitlab.com/keatontaylor/alexapy/-/commit/1325271e890b63518a5307b4e84c3cdf226fe2b1))
+
+## v1.28.1 (2024-07-25)
+
+### Fix
+
+* Removes the new "partitioned" key from the saved cookie ([`e594a3b`](https://gitlab.com/keatontaylor/alexapy/-/commit/e594a3b194eec7d6451ad0c7135d8c32704f5f73))
+* Key_error with maintainer ([`217de38`](https://gitlab.com/keatontaylor/alexapy/-/commit/217de38f86e20f0080d36e7d41a1467de26f3533))
+
+## v1.28.0 (2024-07-18)
+
+### Feature
+
+* Add method to get device wifi details ([`1651b6c`](https://gitlab.com/keatontaylor/alexapy/-/commit/1651b6c50956f1b3dbab598c21b94633deb4ef3d))
+
 ## v1.27.10 (2023-11-29)
 
 ### Fix

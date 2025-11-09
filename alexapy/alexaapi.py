@@ -29,7 +29,7 @@ from .errors import (
     AlexapyTooManyRequestsError,
 )
 from .helpers import _catch_all_exceptions, hide_email
-from .const import GQL_SMARTHOME_QUERY
+from .const import GQL_SMARTHOME_QUERY, CALL_VERSION
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1321,13 +1321,18 @@ class AlexaAPI:
     async def get_authentication(login: AlexaLogin) -> Optional[dict[str, Any]]:
         """Get authentication json."""
         response = await AlexaAPI._static_request(
-            "get", login, "/api/bootstrap", query=None
+            "get", login, f"/api/users/me?platform=ios&version={CALL_VERSION}", query=None
         )
-        return (
-            (await response.json(content_type=None))["authentication"]
-            if response
-            else None
-        )
+        if response:
+            json_resp = await response.json(content_type=None)
+            return {
+                "authenticated": True,
+                "canAccessPrimeMusicContent": json_resp.get("canAccessPrimeMusicContent", True),
+                "customerEmail": json_resp.get("email"),
+                "customerId": json_resp.get("id"),
+                "customerName": json_resp.get("fullName"),
+            }
+        return None
 
     @staticmethod
     @_catch_all_exceptions

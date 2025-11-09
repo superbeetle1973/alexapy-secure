@@ -1,5 +1,5 @@
 # Official docker image.
-image: python:3.11
+image: python:3.13
 
 variables:
   PIP_CACHE_DIR: $CI_PROJECT_DIR/.cache/pip
@@ -9,6 +9,7 @@ cache:
   key: ${CI_COMMIT_REF_SLUG}
   paths:
     - $PIP_CACHE_DIR
+    - .venv
 
 stages:
   - test
@@ -20,7 +21,7 @@ before_script:
   #  - apk update
   #  - apk add --no-cache --update python3-dev gcc build-base make git
   - pip install poetry
-  - poetry config virtualenvs.create false
+  - poetry config virtualenvs.in-project true
   - poetry install --with dev
 
 lint:

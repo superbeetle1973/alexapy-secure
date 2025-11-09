@@ -513,7 +513,7 @@ class AlexaLogin:
         await self.register_capabilities()
         await self.exchange_token_for_cookies()
         await self.get_csrf()
-        path = self._prefix + "amazon.com" + "/api/bootstrap"
+        path = self._prefix + "amazon.com" + f"/api/users/me?platform=ios&version={CALL_VERSION}"
         self._log_cookies_for_url(path)
         get_resp = await self._session.get(
             path,
@@ -525,7 +525,7 @@ class AlexaLogin:
         await self._process_resp(get_resp)
         try:
             json = await get_resp.json()
-            email = json["authentication"]["customerEmail"]
+            email = json.get("email")
         except (JSONDecodeError, SimpleJSONDecodeError, ContentTypeError) as ex:
             _LOGGER.debug(
                 "Not logged in: %s",
@@ -536,20 +536,20 @@ class AlexaLogin:
         # Convert from amazon.com domain to native domain
         if self.url.lower() != "amazon.com":
             self._headers["authority"] = f"www.{self._url}"
-            path = self._prefix + self._url + "/api/bootstrap"
+            path = self._prefix + self._url + f"/api/users/me?platform=ios&version={CALL_VERSION}"
             self._log_cookies_for_url(path)
             get_resp = await self._session.get(path)
             await self._process_resp(get_resp)
             try:
                 json = await get_resp.json()
-                email = json["authentication"]["customerEmail"]
+                email = json.get("email")
             except (JSONDecodeError, SimpleJSONDecodeError, ContentTypeError) as ex:
                 _LOGGER.debug(
                     "Not logged in: %s",
                     EXCEPTION_TEMPLATE.format(type(ex).__name__, ex.args),
                 )
                 return False
-        self.customer_id = json.get("authentication", {}).get("customerId")
+        self.customer_id = json.get("id")
         if (email and email.lower() == self.email.lower()) or "@" not in self.email:
             if "@" in self.email:
                 _LOGGER.debug(
