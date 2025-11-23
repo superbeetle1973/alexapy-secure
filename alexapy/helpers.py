@@ -17,7 +17,12 @@ from json import JSONDecodeError
 from types import MappingProxyType
 
 import aiofiles.os as aioos
-from aiohttp import ClientConnectionError, ContentTypeError, ServerDisconnectedError
+from aiohttp import (
+    ClientConnectionError,
+    ClientResponse,
+    ContentTypeError,
+    ServerDisconnectedError,
+)
 
 import alexapy.alexalogin
 
@@ -31,6 +36,12 @@ from .errors import (
 _LOGGER = logging.getLogger(__name__)
 
 MIN_HIDE_LENGTH = 6
+
+# Alexa API: Status codes that may return JSON
+JSON_POSSIBLE_STATUSES = (200, 201, 202)
+
+# Alexa API: Successful but guaranteed to NOT contain JSON
+NO_JSON_STATUSES = (204,)
 
 
 def hide_email(email: str) -> str:
@@ -214,3 +225,85 @@ async def delete_cookie(cookiefile: str) -> None:
             "Error deleting cookie: %s; please manually remove",
             EXCEPTION_TEMPLATE.format(type(ex).__name__, ex.args),
         )
+
+
+async def get_json_value(response: ClientResponse, path: str, expected_type):
+    """Extract the value at a dot-path from aiohttp.ClientResponse.json().
+
+    Supports array indices like 'items.0.name', multiple expected types,
+    and Alexa API status behavior. Returns None if the value is missing or invalid.
+
+    """
+    value = None
+    valid = True  # Tracks overall success
+    status = response.status
+
+    # Status that definitely contains no JSON (e.g., 204)
+    if status in NO_JSON_STATUSES:
+        _LOGGER.warning(
+            "HTTP status %s returned but contains no JSON. Cannot validate '%s'.",
+            status,
+            path,
+        )
+        valid = False
+
+    # HTTP error status (4xx/5xx)
+    elif status >= 400:
+        _LOGGER.warning(
+            "HTTP error status %s when accessing JSON for '%s'.", status, path
+        )
+        valid = False
+
+    # Status that may contain JSON (200/201/202)
+    else:
+        try:
+            body = await response.json(content_type=None)
+            value = body
+        except Exception as exc:
+            _LOGGER.warning(
+                "Failed to parse JSON for '%s' (status %s): %s", path, status, exc
+            )
+            valid = False
+
+        # Traverse dot-path only if still valid
+        if valid:
+            for part in path.split("."):
+                # List index access
+                if isinstance(value, list) and part.isdigit():
+                    idx = int(part)
+                    if idx < 0 or idx >= len(value):
+                        _LOGGER.warning("Index %s out of range at '%s'.", part, path)
+                        valid = False
+                        value = None
+                        break
+                    value = value[idx]
+                    continue
+
+                # Dict key access
+                if isinstance(value, dict) and part in value:
+                    value = value[part]
+                    continue
+
+                # Path not found
+                _LOGGER.warning("Path '%s' not found in JSON response.", path)
+                valid = False
+                value = None
+                break
+
+        # Type check
+        if valid and not isinstance(value, expected_type):
+            type_names = (
+                ", ".join(t.__name__ for t in expected_type)
+                if isinstance(expected_type, tuple)
+                else expected_type.__name__
+            )
+            _LOGGER.warning(
+                "Invalid type at '%s': expected %s, got %s",
+                path,
+                type_names,
+                type(value).__name__,
+            )
+            valid = False
+            value = None
+
+    return value
