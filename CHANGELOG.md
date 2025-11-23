@@ -2,6 +2,12 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.10 (2025-11-23)
+
+### Fix
+
+* Error handling of get_devices_gql() ([`854b869`](https://gitlab.com/keatontaylor/alexapy/-/commit/854b869bb870276e90759a158fdb4fa4d63a7816))
+
 ## v1.29.9 (2025-11-08)
 
 ### Fix
