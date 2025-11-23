@@ -31,7 +31,7 @@ from .errors import (
     AlexapyLoginError,
     AlexapyTooManyRequestsError,
 )
-from .helpers import _catch_all_exceptions, hide_email
+from .helpers import _catch_all_exceptions, get_json_value, hide_email
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1710,7 +1710,7 @@ class AlexaAPI:
 
     @staticmethod
     @_catch_all_exceptions
-    async def get_devices_gql(login: AlexaLogin) -> dict[str, Any] | None:
+    async def get_devices_gql(login: AlexaLogin) -> list[dict[str, Any]] | None:
         """Get devices of the Alexa network.
 
         Args:
@@ -1724,8 +1724,7 @@ class AlexaAPI:
         )
         # _LOGGER.debug("%s: Response: %s", hide_email(login.email),
         #               await response.json(content_type=None))
-        resp_body = await response.json(content_type=None) if response else None
-        return resp_body.get("data", {}).get("endpoints", {}).get("items", None)
+        return await get_json_value(response, "data.endpoints.items", list)
 
     @staticmethod
     @_catch_all_exceptions
