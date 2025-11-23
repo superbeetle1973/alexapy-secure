@@ -14,15 +14,11 @@ clean:
 	rm -rf dist/ build/ .egg alexapy.egg-info/
 init: setup_env
 	poetry install --with dev
-lint: black flake8 docstyle pylint typing
-flake8:
-	poetry run flake8 alexapy
+lint: ruff docstyle typing
+ruff:
+	poetry run ruff check alexapy
 docstyle:
 	poetry run pydocstyle alexapy
-pylint:
-	poetry run pylint alexapy
-black:
-	poetry run black alexapy
 docs: docstyle
 	poetry run pip freeze > docs/requirements.txt
 	echo "alexapy" >> docs/requirements.txt

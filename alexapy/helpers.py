@@ -8,16 +8,21 @@ For more details about this api, please refer to the documentation at
 https://gitlab.com/keatontaylor/alexapy
 """
 
+import functools
+import logging
+import os
 from asyncio import CancelledError
 from http.cookies import CookieError
 from json import JSONDecodeError
-import logging
-import os
 from types import MappingProxyType
-from typing import Optional, Union
 
 import aiofiles.os as aioos
-from aiohttp import ClientConnectionError, ContentTypeError, ServerDisconnectedError
+from aiohttp import (
+    ClientConnectionError,
+    ClientResponse,
+    ContentTypeError,
+    ServerDisconnectedError,
+)
 
 import alexapy.alexalogin
 
@@ -30,12 +35,20 @@ from .errors import (
 
 _LOGGER = logging.getLogger(__name__)
 
+MIN_HIDE_LENGTH = 6
+
+# Alexa API: Status codes that may return JSON
+JSON_POSSIBLE_STATUSES = (200, 201, 202)
+
+# Alexa API: Successful but guaranteed to NOT contain JSON
+NO_JSON_STATUSES = (204,)
+
 
 def hide_email(email: str) -> str:
     """Obfuscate email."""
     part = email.split("@")
     if len(part) > 1:
-        return f"{part[0][0]}{'*' * (len(part[0]) - 2)}{part[0][-1]}@{part[1][0]}{'*' * (len(part[1]) - 2)}{part[1][-1]}"
+        return f"{part[0][0]}{'*' * (len(part[0]) - 2)}{part[0][-1]}@{part[1][0]}{'*' * (len(part[1]) - 2)}{part[1][-1]}"  # noqa: E501
     return hide_serial(email)
 
 
@@ -44,7 +57,7 @@ def hide_password(value: str) -> str:
     return f"REDACTED {len(value)} CHARS"
 
 
-def hide_serial(item: Optional[Union[dict, str, list]]) -> Union[dict, str, list]:
+def hide_serial(item: dict | str | list | None) -> dict | str | list:
     """Obfuscate serial."""
     if item is None:
         return ""
@@ -68,7 +81,7 @@ def hide_serial(item: Optional[Union[dict, str, list]]) -> Union[dict, str, list
     elif isinstance(item, str):
         response = (
             f"{item[0]}{'*' * (len(item) - 4)}{item[-3:]}"
-            if len(item) > 6
+            if len(item) > MIN_HIDE_LENGTH
             else f"{'*' * len(item)}"
         )
     elif isinstance(item, list):
@@ -124,12 +137,9 @@ def obfuscate(item):
 
 
 def _catch_all_exceptions(func):
-    # pylint: disable=import-outside-toplevel
-    import functools
-
     @functools.wraps(func)
     async def wrapper(*args, **kwargs):
-        login: Optional["alexapy.alexalogin.AlexaLogin"] = None
+        login: alexapy.alexalogin.AlexaLogin | None = None
         for arg in args:
             if isinstance(arg, alexapy.alexalogin.AlexaLogin):
                 login = arg
@@ -160,7 +170,7 @@ def _catch_all_exceptions(func):
             raise AlexapyLoginError from ex
         except ContentTypeError as ex:
             _LOGGER.warning(
-                "%s.%s(%s, %s): A login error occurred; Amazon may want you to change your password: %s",
+                "%s.%s(%s, %s): A login error occurred; Amazon may want you to change your password: %s",  # noqa: E501
                 func.__module__[func.__module__.find(".") + 1 :],
                 func.__name__,
                 obfuscate(args),
@@ -215,3 +225,85 @@ async def delete_cookie(cookiefile: str) -> None:
             "Error deleting cookie: %s; please manually remove",
             EXCEPTION_TEMPLATE.format(type(ex).__name__, ex.args),
         )
+
+
+async def get_json_value(response: ClientResponse, path: str, expected_type):
+    """Extract the value at a dot-path from aiohttp.ClientResponse.json().
+
+    Supports array indices like 'items.0.name', multiple expected types,
+    and Alexa API status behavior. Returns None if the value is missing or invalid.
+
+    """
+    value = None
+    valid = True  # Tracks overall success
+    status = response.status
+
+    # Status that definitely contains no JSON (e.g., 204)
+    if status in NO_JSON_STATUSES:
+        _LOGGER.warning(
+            "HTTP status %s returned but contains no JSON. Cannot validate '%s'.",
+            status,
+            path,
+        )
+        valid = False
+
+    # HTTP error status (4xx/5xx)
+    elif status >= 400:
+        _LOGGER.warning(
+            "HTTP error status %s when accessing JSON for '%s'.", status, path
+        )
+        valid = False
+
+    # Status that may contain JSON (200/201/202)
+    else:
+        try:
+            body = await response.json(content_type=None)
+            value = body
+        except Exception as exc:
+            _LOGGER.warning(
+                "Failed to parse JSON for '%s' (status %s): %s", path, status, exc
+            )
+            valid = False
+
+        # Traverse dot-path only if still valid
+        if valid:
+            for part in path.split("."):
+                # List index access
+                if isinstance(value, list) and part.isdigit():
+                    idx = int(part)
+                    if idx < 0 or idx >= len(value):
+                        _LOGGER.warning("Index %s out of range at '%s'.", part, path)
+                        valid = False
+                        value = None
+                        break
+                    value = value[idx]
+                    continue
+
+                # Dict key access
+                if isinstance(value, dict) and part in value:
+                    value = value[part]
+                    continue
+
+                # Path not found
+                _LOGGER.warning("Path '%s' not found in JSON response.", path)
+                valid = False
+                value = None
+                break
+
+        # Type check
+        if valid and not isinstance(value, expected_type):
+            type_names = (
+                ", ".join(t.__name__ for t in expected_type)
+                if isinstance(expected_type, tuple)
+                else expected_type.__name__
+            )
+            _LOGGER.warning(
+                "Invalid type at '%s': expected %s, got %s",
+                path,
+                type_names,
+                type(value).__name__,
+            )
+            valid = False
+            value = None
+
+    return value
