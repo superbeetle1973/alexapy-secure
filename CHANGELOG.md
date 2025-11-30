@@ -2,6 +2,12 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.11 (2025-11-30)
+
+### Fix
+
+* Handle None in get_json_value() ([`6ff0b22`](https://gitlab.com/keatontaylor/alexapy/-/commit/6ff0b223daf999cd363f538ecadc5e8d2c94074c))
+
 ## v1.29.10 (2025-11-23)
 
 ### Fix
