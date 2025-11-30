@@ -15,6 +15,7 @@ from asyncio import CancelledError
 from http.cookies import CookieError
 from json import JSONDecodeError
 from types import MappingProxyType
+from typing import Any
 
 import aiofiles.os as aioos
 from aiohttp import (
@@ -36,9 +37,6 @@ from .errors import (
 _LOGGER = logging.getLogger(__name__)
 
 MIN_HIDE_LENGTH = 6
-
-# Alexa API: Status codes that may return JSON
-JSON_POSSIBLE_STATUSES = (200, 201, 202)
 
 # Alexa API: Successful but guaranteed to NOT contain JSON
 NO_JSON_STATUSES = (204,)
@@ -227,13 +225,41 @@ async def delete_cookie(cookiefile: str) -> None:
         )
 
 
-async def get_json_value(response: ClientResponse, path: str, expected_type):
-    """Extract the value at a dot-path from aiohttp.ClientResponse.json().
+async def get_json_value(
+    response: ClientResponse | None,
+    path: str | None,
+    expected_type: type | tuple[type, ...],
+) -> tuple[Any, bool]:
+    """Extract a value from a JSON response using a dot-separated path.
 
-    Supports array indices like 'items.0.name', multiple expected types,
-    and Alexa API status behavior. Returns None if the value is missing or invalid.
+    Retrieves the JSON body from an aiohttp.ClientResponse and traverses
+    it according to a dot-path (e.g., 'items.0.name'). Supports array
+    indices, multiple expected types, and handles Alexa API response behaviors.
+
+    If `path` is None or an empty string, the entire JSON body is returned.
+
+    Args:
+        response: The aiohttp.ClientResponse object, or None.
+        path: Dot-separated path to the desired value in the JSON. If None
+            or empty, returns the entire JSON body.
+        expected_type: A type or tuple of types that the value is expected to have.
+
+    Returns:
+        A tuple (value, valid):
+        - value: the extracted value, or None if missing/invalid
+        - valid: True if the value exists and matches the expected type, False otherwise
+
+    Logs warnings for:
+        - HTTP statuses that do not contain JSON (e.g., 204)
+        - HTTP error statuses (4xx/5xx)
+        - Missing or out-of-range path elements
+        - Type mismatches
 
     """
+    if response is None:
+        return None, False
+
+    body = None
     value = None
     valid = True  # Tracks overall success
     status = response.status
@@ -241,7 +267,8 @@ async def get_json_value(response: ClientResponse, path: str, expected_type):
     # Status that definitely contains no JSON (e.g., 204)
     if status in NO_JSON_STATUSES:
         _LOGGER.warning(
-            "HTTP status %s returned but contains no JSON. Cannot validate '%s'.",
+            "HTTP (URL: %s) status %s returned but contains no JSON. Cannot validate '%s'.",  # noqa: E501
+            response.url,
             status,
             path,
         )
@@ -250,7 +277,10 @@ async def get_json_value(response: ClientResponse, path: str, expected_type):
     # HTTP error status (4xx/5xx)
     elif status >= 400:
         _LOGGER.warning(
-            "HTTP error status %s when accessing JSON for '%s'.", status, path
+            "HTTP (URL: %s) error status %s when accessing JSON for '%s'.",
+            response.url,
+            status,
+            path,
         )
         valid = False
 
@@ -261,18 +291,29 @@ async def get_json_value(response: ClientResponse, path: str, expected_type):
             value = body
         except Exception as exc:
             _LOGGER.warning(
-                "Failed to parse JSON for '%s' (status %s): %s", path, status, exc
+                "Failed (URL: %s) to parse JSON for '%s' (status %s): %s",
+                response.url,
+                path,
+                status,
+                exc,
             )
+            _LOGGER.debug("Response text: %s", response.text)
             valid = False
 
         # Traverse dot-path only if still valid
-        if valid:
+        if valid and path is not None and path != "":
             for part in path.split("."):
                 # List index access
                 if isinstance(value, list) and part.isdigit():
                     idx = int(part)
                     if idx < 0 or idx >= len(value):
-                        _LOGGER.warning("Index %s out of range at '%s'.", part, path)
+                        _LOGGER.warning(
+                            "Resulting JSON (URL: %s), index %s out of range at '%s'.",
+                            response.url,
+                            part,
+                            path,
+                        )
+                        _LOGGER.debug("Response json: %s", body)
                         valid = False
                         value = None
                         break
@@ -285,7 +326,12 @@ async def get_json_value(response: ClientResponse, path: str, expected_type):
                     continue
 
                 # Path not found
-                _LOGGER.warning("Path '%s' not found in JSON response.", path)
+                _LOGGER.warning(
+                    "Resulting JSON (URL: %s), path '%s' not found in JSON response.",
+                    response.url,
+                    path,
+                )
+                _LOGGER.debug("Response json: %s", body)
                 valid = False
                 value = None
                 break
@@ -298,12 +344,14 @@ async def get_json_value(response: ClientResponse, path: str, expected_type):
                 else expected_type.__name__
             )
             _LOGGER.warning(
-                "Invalid type at '%s': expected %s, got %s",
+                "Resulting JSON (URL: %s), invalid type at '%s': expected %s, got %s",
+                response.url,
                 path,
                 type_names,
                 type(value).__name__,
             )
+            _LOGGER.debug("Response json: %s", body)
             valid = False
             value = None
 
-    return value
+    return value, valid

@@ -17,6 +17,7 @@ import random
 import time
 import urllib.parse
 from json.decoder import JSONDecodeError
+from types import NoneType
 from typing import Any, ClassVar
 
 import backoff
@@ -1184,7 +1185,8 @@ class AlexaAPI:
                 "screenWidth": 2560,
             },
         )
-        return await response.json(content_type=None) if response else None
+        response_json, *_ = await get_json_value(response, None, dict)
+        return response_json
 
     @_catch_all_exceptions
     async def get_wifi_details(self) -> dict[str, Any] | None:
@@ -1196,7 +1198,8 @@ class AlexaAPI:
                 "deviceType": self._device._device_type,
             },
         )
-        return await response.json(content_type=None) if response else None
+        response_json, *_ = await get_json_value(response, None, dict)
+        return response_json
 
     @_catch_all_exceptions
     async def set_dnd_state(self, state: bool) -> None:
@@ -1220,7 +1223,7 @@ class AlexaAPI:
             json.dumps(data),
         )
         response = await self._put_request("/api/dnd/status", data=data)
-        response_json = await response.json(content_type=None) if response else None
+        response_json, *_ = await get_json_value(response, None, dict)
         success = data == response_json
         _LOGGER.debug(
             "%s: Success: %s Response: %s",
@@ -1237,7 +1240,8 @@ class AlexaAPI:
         response = await AlexaAPI._static_request(
             "get", login, "/api/bluetooth", query={"cached": "false"}
         )
-        return await response.json(content_type=None) if response else None
+        response_json, *_ = await get_json_value(response, None, dict)
+        return response_json
 
     @_catch_all_exceptions
     async def set_bluetooth(self, mac: str) -> None:
@@ -1263,29 +1267,27 @@ class AlexaAPI:
 
     @staticmethod
     @_catch_all_exceptions
-    async def get_devices(login: AlexaLogin) -> dict[str, Any] | None:
+    async def get_devices(login: AlexaLogin) -> list[dict[str, Any]] | None:
         """Identify all Alexa devices."""
         response = await AlexaAPI._static_request(
             "get", login, "/api/devices-v2/device", query=None
         )
+        devices, *_ = await get_json_value(response, "devices", list)
         AlexaAPI.devices[login.email] = (
-            (await response.json(content_type=None))["devices"]
-            if response
-            else AlexaAPI.devices[login.email]
+            devices if devices else AlexaAPI.devices[login.email]
         )
         return AlexaAPI.devices[login.email]
 
     @staticmethod
     @_catch_all_exceptions
-    async def get_wake_words(login: AlexaLogin) -> dict[str, Any] | None:
+    async def get_wake_words(login: AlexaLogin) -> list[dict[str, Any]] | None:
         """Get the wake words for the devices."""
         response = await AlexaAPI._static_request(
             "get", login, "/api/wake-word", query={"cached": "true"}
         )
+        wakeWords, *_ = await get_json_value(response, "wakeWords", list)
         AlexaAPI.wake_words[login.email] = (
-            (await response.json(content_type=None))["wakeWords"]
-            if response
-            else AlexaAPI.wake_words[login.email]
+            wakeWords if wakeWords else AlexaAPI.wake_words[login.email]
         )
         return AlexaAPI.wake_words[login.email]
 
@@ -1320,8 +1322,8 @@ class AlexaAPI:
             f"/api/users/me?platform=ios&version={CALL_VERSION}",
             query=None,
         )
-        if response:
-            json_resp = await response.json(content_type=None)
+        json_resp, *_ = await get_json_value(response, None, dict)
+        if json_resp:
             return {
                 "authenticated": True,
                 "canAccessPrimeMusicContent": json_resp.get(
@@ -1340,7 +1342,7 @@ class AlexaAPI:
         start_time: int | None = None,
         end_time: int | None = None,
         max_record_size: int | None = 1,
-    ) -> dict[str, Any] | None:
+    ) -> list[dict[str, Any]] | None:
         """Get customer history records."""
         start_time = (
             int((time.time() - 24 * 3600) * 1000) if start_time is None else start_time
@@ -1372,14 +1374,14 @@ class AlexaAPI:
             },
             sub_domain="www",
         )
-        result = await response.json(content_type=None) if response else None
-        if result is None:
-            return None
         ret = []
-        if result["customerHistoryRecords"] is None:
-            return ret
+        customerHistoryRecords, valid = await get_json_value(
+            response, "customerHistoryRecords", (list, NoneType)
+        )
+        if customerHistoryRecords is None:
+            return ret if valid else None
 
-        for record in result["customerHistoryRecords"]:
+        for record in customerHistoryRecords:
             o = {}
             conv_parts = {}
             if record["voiceHistoryRecordItems"]:
@@ -1454,8 +1456,8 @@ class AlexaAPI:
             "/api/activities",
             query={"startTime": "", "size": items, "offset": 1},
         )
-        result = await response.json(content_type=None) if response else None
-        return result["activities"] if result and result.get("activities") else None
+        result, *_ = await get_json_value(response, "activities", dict)
+        return result
 
     @staticmethod
     @_catch_all_exceptions
@@ -1464,7 +1466,8 @@ class AlexaAPI:
         response = await AlexaAPI._static_request(
             "get", login, "/api/device-preferences", query={}
         )
-        return await response.json(content_type=None) if response else None
+        response_json, *_ = await get_json_value(response, None, dict)
+        return response_json
 
     @staticmethod
     @_catch_all_exceptions
@@ -1475,7 +1478,8 @@ class AlexaAPI:
         response = await AlexaAPI._static_request(
             "get", login, "/api/behaviors/v2/automations", query={"limit": items}
         )
-        return await response.json(content_type=None) if response else None
+        response_json, *_ = await get_json_value(response, None, dict)
+        return response_json
 
     @staticmethod
     @_catch_all_exceptions
@@ -1589,11 +1593,11 @@ class AlexaAPI:
         response = await AlexaAPI._static_request(
             "post", login, "/api/phoenix/state", data=data
         )
-        result = await response.json(content_type=None) if response else None
+        response_json, *_ = await get_json_value(response, None, dict)
         _LOGGER.debug(
-            "%s: get_entity_state response: %s", hide_email(login.email), result
+            "%s: get_entity_state response: %s", hide_email(login.email), response_json
         )
-        return result
+        return response_json
 
     @staticmethod
     @_catch_all_exceptions
@@ -1623,13 +1627,14 @@ class AlexaAPI:
         response = await AlexaAPI._static_request(
             "put", login, "/api/phoenix/state", data=data
         )
+        response_json, *_ = await get_json_value(response, None, dict)
         _LOGGER.debug(
             "%s: set_guard_state response: %s for data: %s ",
             hide_email(login.email),
-            await response.json(content_type=None) if response else None,
+            response_json,
             json.dumps(data),
         )
-        return await response.json(content_type=None) if response else None
+        return response_json
 
     @staticmethod
     @_catch_all_exceptions
@@ -1700,13 +1705,14 @@ class AlexaAPI:
         response = await AlexaAPI._static_request(
             "put", login, "/api/phoenix/state", data=data
         )
+        response_json, *_ = await get_json_value(response, None, dict)
         _LOGGER.debug(
             "%s: set_light_state response: %s for data: %s ",
             hide_email(login.email),
-            await response.json(content_type=None) if response else None,
+            response_json,
             json.dumps(data),
         )
-        return await response.json(content_type=None) if response else None
+        return response_json
 
     @staticmethod
     @_catch_all_exceptions
@@ -1724,11 +1730,12 @@ class AlexaAPI:
         )
         # _LOGGER.debug("%s: Response: %s", hide_email(login.email),
         #               await response.json(content_type=None))
-        return await get_json_value(response, "data.endpoints.items", list)
+        result, *_ = await get_json_value(response, "data.endpoints.items", list)
+        return result
 
     @staticmethod
     @_catch_all_exceptions
-    async def get_network_details(login: AlexaLogin) -> dict[str, Any] | None:
+    async def get_network_details(login: AlexaLogin) -> list[dict[str, Any]] | None:
         """Get the network of devices that Alexa is aware of.
 
         Args:
@@ -1753,7 +1760,7 @@ class AlexaAPI:
 
     @staticmethod
     @_catch_all_exceptions
-    async def get_notifications(login: AlexaLogin) -> dict[str, Any] | None:
+    async def get_notifications(login: AlexaLogin) -> list[dict[str, Any]] | None:
         """Get Alexa notifications.
 
         Args:
@@ -1765,11 +1772,8 @@ class AlexaAPI:
         response = await AlexaAPI._static_request("get", login, "/api/notifications")
         # _LOGGER.debug("%s: Response: %s", hide_email(login.email),
         #               response.json(content_type=None))
-        return (
-            (await response.json(content_type=None))["notifications"]
-            if response
-            else None
-        )
+        result, *_ = await get_json_value(response, "notifications", list)
+        return result
 
     @staticmethod
     @_catch_all_exceptions
@@ -1788,7 +1792,8 @@ class AlexaAPI:
         )
         # _LOGGER.debug("%s: Response: %s", hide_email(login.email),
         #               response.json(content_type=None))
-        return await response.json(content_type=None) if response else None
+        response_json, *_ = await get_json_value(response, None, dict)
+        return response_json
 
     @staticmethod
     @_catch_all_exceptions
@@ -1806,7 +1811,8 @@ class AlexaAPI:
             login,
             "/api/dnd/device-status-list",
         )
-        return await response.json(content_type=None) if response else None
+        response_json, *_ = await get_json_value(response, None, dict)
+        return response_json
 
     @staticmethod
     @_catch_all_exceptions
@@ -1818,19 +1824,18 @@ class AlexaAPI:
         )
 
         completed = True
-        result = await response.json(content_type=None) if response else None
-        response_json = (
-            result["activities"] if result and result.get("activities") else None
-        )
-        if not response_json:
+        activities, *_ = await get_json_value(response, "activities", (list, NoneType))
+        if not activities:
             _LOGGER.debug("%s: No history to delete.", hide_email(email))
             return True
         _LOGGER.debug(
             "%s:Attempting to delete %s items from history",
             hide_email(email),
-            len(response_json),
+            len(activities),
         )
-        for activity in response_json:
+        for activity in activities:
+            if not isinstance(activity, dict) or not activity.get("id"):
+                continue
             response = await AlexaAPI._static_request(
                 "delete",
                 login,
@@ -1891,7 +1896,7 @@ class AlexaAPI:
         if url.startswith("http://"):
             _LOGGER.warning("Background URL should be a valid https image")
         response = await self._post_request("/api/background-image", data=data)
-        response_json = await response.json(content_type=None) if response else None
+        response_json, *_ = await get_json_value(response, None, dict)
         success = response.status == 200
         _LOGGER.debug(
             "%s: Success: %s Response: %s",
