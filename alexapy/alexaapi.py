@@ -112,7 +112,7 @@ class AlexaAPI:
                 csrf = self._login._get_cookies_from_session()["csrf"]
                 self._login._headers["csrf"] = csrf.value
             except KeyError as ex:
-                if login.status.get("login_successful"):
+                if login.status and login.status.get("login_successful"):
                     _LOGGER.warning(
                         (
                             "AlexaLogin session is missing required token: %s "
@@ -135,10 +135,12 @@ class AlexaAPI:
         Returns:
             None | ClientResponse: Response from server
         """
-        login.stats["api_calls"] += 1
-        _LOGGER.debug("api_calls: %s", login.stats["api_calls"])
+        if login.stats:
+            login.stats["api_calls"] += 1
+            _LOGGER.debug("api_calls: %s", login.stats["api_calls"])
         if response.status == 401:
-            login.status["login_successful"] = False
+            if login.status:
+                login.status["login_successful"] = False
             raise AlexapyLoginError(response.reason)
         if response.status == 429:
             raise AlexapyTooManyRequestsError(response.reason)
@@ -161,8 +163,8 @@ class AlexaAPI:
         method: str,
         uri: str,
         data: dict[str, str] | None = None,
-        query: dict[str, str] | None = None,
-    ) -> ClientResponse:
+        query: dict[str, str | int] | None = None,
+    ) -> ClientResponse | None:
         async with self._login._oauth_lock:
             if self._login.expires_in and (self._login.expires_in - time.time() < 0):
                 _LOGGER.debug(
@@ -210,7 +212,7 @@ class AlexaAPI:
                 query,
             )
             raise AlexapyLoginCloseRequested()
-        if not self._login.status.get("login_successful"):
+        if self._login.status and not self._login.status.get("login_successful"):
             _LOGGER.debug(
                 "%s:Login error detected; ignoring %s request to %s with %s %s",
                 hide_email(self._login.email),
@@ -220,7 +222,7 @@ class AlexaAPI:
                 query,
             )
             raise AlexapyLoginError("Login error detected; not contacting API")
-        if self._session.closed:
+        if self._session and self._session.closed:
             raise AlexapyLoginError("Session is closed")
         response = await getattr(self._session, method)(
             url,
@@ -245,7 +247,7 @@ class AlexaAPI:
         uri: str,
         data: dict[str, Any] | None = None,
         query: dict[str, Any] | None = None,
-    ) -> ClientResponse:
+    ) -> ClientResponse | None:
         return await self._request("post", uri, data, query)
 
     async def _put_request(
@@ -253,7 +255,7 @@ class AlexaAPI:
         uri: str,
         data: dict[str, Any] | None = None,
         query: dict[str, Any] | None = None,
-    ) -> ClientResponse:
+    ) -> ClientResponse | None:
         return await self._request("put", uri, data, query)
 
     async def _get_request(
@@ -261,7 +263,7 @@ class AlexaAPI:
         uri: str,
         data: dict[str, Any] | None = None,
         query: dict[str, Any] | None = None,
-    ) -> ClientResponse:
+    ) -> ClientResponse | None:
         return await self._request("get", uri, data, query)
 
     async def _del_request(
@@ -269,7 +271,7 @@ class AlexaAPI:
         uri: str,
         data: dict[str, Any] | None = None,
         query: dict[str, Any] | None = None,
-    ) -> ClientResponse:
+    ) -> ClientResponse | None:
         return await self._request("delete", uri, data, query)
 
     @staticmethod
@@ -286,11 +288,11 @@ class AlexaAPI:
         method: str,
         login: AlexaLogin,
         uri: str,
-        data: dict[str, str] | None = None,
+        data: dict[str, str | dict] | None = None,
         additional_headers: dict[str, str] | None = None,
-        query: dict[str, str] | None = None,
-        sub_domain: str | None = "alexa",
-    ) -> ClientResponse:
+        query: dict[str, str | int] | None = None,
+        sub_domain: str = "alexa",
+    ) -> ClientResponse | None:
         async with login._oauth_lock:
             if login.expires_in and (login.expires_in - time.time() < 0):
                 _LOGGER.debug(
@@ -333,7 +335,7 @@ class AlexaAPI:
                 query,
             )
             raise AlexapyLoginCloseRequested()
-        if not login.status.get("login_successful"):
+        if login.status and not login.status.get("login_successful"):
             _LOGGER.debug(
                 "%s: Login error detected; ignoring %s request to %s with %s %s",
                 hide_email(login.email),
@@ -343,7 +345,7 @@ class AlexaAPI:
                 query,
             )
             raise AlexapyLoginError("Login error detected; not contacting API")
-        if session.closed:
+        if session and session.closed:
             raise AlexapyLoginError("Session is closed")
         headers = login._headers.copy()
         if additional_headers:
@@ -680,51 +682,57 @@ class AlexaAPI:
                         self._device._locale if self._device._locale else "en-US"
                     )
 
-        automations = await AlexaAPI.get_automations(self._login)
-        automation_id = None
-        sequence = None
-        for automation in automations:
-            # skip other automations (e.g., time, GPS, buttons)
-            if "utterance" not in automation["triggers"][0]["payload"]:
-                continue
-            a_utterance = automation["triggers"][0]["payload"]["utterance"]
-            a_name = automation.get("name")
-            if (
-                a_utterance is not None and a_utterance.lower() == utterance.lower()
-            ) or (a_name and a_name.lower() == utterance.lower()):
-                automation_id = automation["automationId"]
-                sequence = automation["sequence"]
-        if automation_id is None or sequence is None:
-            _LOGGER.debug(
-                "%s: No routine found for %s", hide_email(self._login.email), utterance
-            )
-            return
-        new_nodes = []
-        if "nodesToExecute" in sequence["startNode"]:
-            # multiple sequences
-            for node in sequence["startNode"]["nodesToExecute"]:
-                if "nodesToExecute" in node:
-                    # "@type":"com.amazon.alexa.behaviors.model.ParallelNode",
-                    # nested nodesToExecute
-                    for subnode in node["nodesToExecute"]:
-                        _populate_device_info(subnode)
-                else:
-                    # "@type":"com.amazon.alexa.behaviors.model.SerialNode",
-                    # nonNested nodesToExecute
-                    _populate_device_info(node)
-                new_nodes.append(node)
-            sequence["startNode"]["nodesToExecute"] = new_nodes
-            await self.run_behavior(
-                sequence["startNode"]["nodesToExecute"],
-                queue_delay=queue_delay,
-            )
-        else:
-            # Single entry with no nodesToExecute
-            _populate_device_info(sequence["startNode"])
-            await self.run_behavior(
-                sequence["startNode"],
-                queue_delay=queue_delay,
-            )
+        if automations := await AlexaAPI.get_automations(self._login):
+            automation_id = None
+            sequence = None
+            for automation in automations:
+                # skip other automations (e.g., time, GPS, buttons)
+                if not isinstance(
+                    automation, dict
+                ) or "utterance" not in automation.get("triggers", []).get(0, {}).get(
+                    "payload"
+                ):
+                    continue
+                a_utterance = automation["triggers"][0]["payload"]["utterance"]
+                a_name = automation.get("name")
+                if (
+                    a_utterance is not None and a_utterance.lower() == utterance.lower()
+                ) or (a_name and a_name.lower() == utterance.lower()):
+                    automation_id = automation["automationId"]
+                    sequence = automation["sequence"]
+            if automation_id is None or sequence is None:
+                _LOGGER.debug(
+                    "%s: No routine found for %s",
+                    hide_email(self._login.email),
+                    utterance,
+                )
+                return
+            new_nodes = []
+            if "nodesToExecute" in sequence["startNode"]:
+                # multiple sequences
+                for node in sequence["startNode"]["nodesToExecute"]:
+                    if "nodesToExecute" in node:
+                        # "@type":"com.amazon.alexa.behaviors.model.ParallelNode",
+                        # nested nodesToExecute
+                        for subnode in node["nodesToExecute"]:
+                            _populate_device_info(subnode)
+                    else:
+                        # "@type":"com.amazon.alexa.behaviors.model.SerialNode",
+                        # nonNested nodesToExecute
+                        _populate_device_info(node)
+                    new_nodes.append(node)
+                sequence["startNode"]["nodesToExecute"] = new_nodes
+                await self.run_behavior(
+                    sequence["startNode"]["nodesToExecute"],
+                    queue_delay=queue_delay,
+                )
+            else:
+                # Single entry with no nodesToExecute
+                _populate_device_info(sequence["startNode"])
+                await self.run_behavior(
+                    sequence["startNode"],
+                    queue_delay=queue_delay,
+                )
 
     @_catch_all_exceptions
     async def play_music(
@@ -1374,6 +1382,8 @@ class AlexaAPI:
             },
             sub_domain="www",
         )
+        if response is None:
+            return None
         ret = []
         customerHistoryRecords, valid = await get_json_value(
             response, "customerHistoryRecords", (list, NoneType)
@@ -1473,7 +1483,7 @@ class AlexaAPI:
     @_catch_all_exceptions
     async def get_automations(
         login: AlexaLogin, items: int = 1000
-    ) -> dict[str, Any] | None:
+    ) -> list[dict[str, Any]] | None:
         """Identify all Alexa automations."""
         response = await AlexaAPI._static_request(
             "get", login, "/api/behaviors/v2/automations", query={"limit": items}
@@ -1897,7 +1907,7 @@ class AlexaAPI:
             _LOGGER.warning("Background URL should be a valid https image")
         response = await self._post_request("/api/background-image", data=data)
         response_json, *_ = await get_json_value(response, None, dict)
-        success = response.status == 200
+        success = bool(response and response.status == 200)
         _LOGGER.debug(
             "%s: Success: %s Response: %s",
             hide_email(self._login.email),
@@ -1933,4 +1943,4 @@ class AlexaAPI:
             login,
             "/api/ping",
         )
-        return await response if response else None
+        return await response.json(content_type=None) if response else None
