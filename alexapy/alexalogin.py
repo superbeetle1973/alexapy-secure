@@ -24,7 +24,7 @@ import ssl
 from binascii import Error
 from collections import defaultdict
 from collections.abc import Callable
-from http.cookies import Morsel, SimpleCookie
+from http.cookies import BaseCookie, Morsel, SimpleCookie
 from json import JSONDecodeError, dumps
 from typing import Any
 from urllib.parse import urlencode, urlparse
@@ -116,7 +116,7 @@ class AlexaLogin:
         self._headers: dict[str, str] = {}
         self._data: dict[str, str] | None = None
         self.status: dict[str, str | bool] | None = {}
-        self.stats: dict[str, str | bool] | None = {
+        self.stats: dict[str, str | int | datetime.datetime] | None = {
             "login_timestamp": datetime.datetime(1, 1, 1),
             "api_calls": 0,
         }
@@ -625,7 +625,7 @@ class AlexaLogin:
             #  initiate session
             self._session = aiohttp.ClientSession(headers=self._headers)
 
-    def _get_cookies_from_session(self, site: str = "") -> dict[str, str]:
+    def _get_cookies_from_session(self, site: str = "") -> "BaseCookie[str]":
         """Return cookies from aiohttp session."""
         assert self._session
         if not site:
@@ -637,10 +637,11 @@ class AlexaLogin:
 
     def _print_session_cookies(self) -> str:
         result: str = ""
-        if not self._session.cookie_jar:
+        if not self._session or not self._session.cookie_jar:
             result = "Session cookie jar is empty."
-        for cookie in self._session.cookie_jar:
-            result += f"{cookie}\n"
+        else:
+            for cookie in self._session.cookie_jar:
+                result += f"{cookie}\n"
         return result
 
     @_catch_all_exceptions
@@ -1455,7 +1456,7 @@ class AlexaLogin:
         self._headers["Referer"] = str(url)
         return url
 
-    async def _process_page(self, html: str, site: str) -> str:  # noqa: PLR0915
+    async def _process_page(self, html: str, site: str) -> str | None:  # noqa: PLR0915
         """Process html to set login.status and find form post url."""
 
         def find_links() -> None:
