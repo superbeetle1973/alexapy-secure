@@ -2,6 +2,12 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.12 (2025-12-07)
+
+### Fix
+
+* Improve null-safety and type checks ([`b99b276`](https://gitlab.com/keatontaylor/alexapy/-/commit/b99b276c2e0088d66ba0e0a9142cc1a7753a6fcc))
+
 ## v1.29.11 (2025-11-30)
 
 ### Fix
