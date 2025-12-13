@@ -2,6 +2,12 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.13 (2025-12-13)
+
+### Fix
+
+* Type specification for automation list ([`569d8e5`](https://gitlab.com/keatontaylor/alexapy/-/commit/569d8e51c1038db5281732d91925ea4701c1c238))
+
 ## v1.29.12 (2025-12-07)
 
 ### Fix
