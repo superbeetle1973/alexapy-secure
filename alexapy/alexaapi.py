@@ -1488,7 +1488,7 @@ class AlexaAPI:
         response = await AlexaAPI._static_request(
             "get", login, "/api/behaviors/v2/automations", query={"limit": items}
         )
-        response_json, *_ = await get_json_value(response, None, dict)
+        response_json, *_ = await get_json_value(response, None, list)
         return response_json
 
     @staticmethod
