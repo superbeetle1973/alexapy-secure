@@ -2,6 +2,13 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.14 (2025-12-28)
+
+### Fix
+
+* Run_routine() AttributeError ([`068eb38`](https://gitlab.com/keatontaylor/alexapy/-/commit/068eb38e6edfe062e7ef882e1d6f6ea9cea169dd))
+* Obfuscate sensitive info in log messages ([`86b24a5`](https://gitlab.com/keatontaylor/alexapy/-/commit/86b24a5664ae6b4b5361fe1e67d072808d55e3bf))
+
 ## v1.29.13 (2025-12-13)
 
 ### Fix
