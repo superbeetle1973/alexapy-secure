@@ -816,93 +816,115 @@ class AlexaAPI:
         This allows running of defined Alexa automation routines.
 
         Args:
-            utterance (string): The Alexa utterance to run the routine.
-            customer_id (string): CustomerId to use for authorization. When none
-                             specified this defaults to the logged in user. Used
-                             with households where others may have their own
-                             music.
-            queue_delay (float, optional): The number of seconds to wait
-                                        for commands to queue together.
-                                        Defaults to 1.5.
-                                        Must be positive.
+            utterance (string):
+                The Alexa routine name or its voice utterance to run the routine.
+            customer_id (string):
+                CustomerId to use for authorization.
+                When none specified this defaults to the logged in user.
+                Used with households where others may have their own music.
+            queue_delay (float, optional):
+                The number of seconds to wait for commands to queue together.
+                Defaults to 1.5.
+                Must be positive.
 
         """
 
-        def _populate_device_info(node):
-            """Search node and replace with this Alexa's device_info."""
-            if "devices" in node:
-                list(map(_populate_device_info, node["devices"]))
-            elif "targetDevice" in node:
-                _populate_device_info(node["targetDevice"])
-            elif "operationPayload" in node:
-                _populate_device_info(node["operationPayload"])
-            else:
-                if (
-                    "deviceType" in node
-                    and node["deviceType"] == "ALEXA_CURRENT_DEVICE_TYPE"
-                ):
-                    (node["deviceType"]) = self._device._device_type
-                if (
-                    "deviceSerialNumber" in node
-                    and node["deviceSerialNumber"] == "ALEXA_CURRENT_DSN"
-                ):
-                    (node["deviceSerialNumber"]) = self._device.device_serial_number
-                if "locale" in node and node["locale"] == "ALEXA_CURRENT_LOCALE":
-                    (node["locale"]) = (
-                        self._device._locale if self._device._locale else DEFAULT_LOCALE
-                    )
-
-        if automations := await AlexaAPI.get_automations(self._login):
-            automation_id = None
-            sequence = None
-            for automation in automations:
-                # skip other automations (e.g., time, GPS, buttons)
-                if not isinstance(
-                    automation, dict
-                ) or "utterance" not in automation.get("triggers", []).get(0, {}).get(
-                    "payload"
-                ):
-                    continue
-                a_utterance = automation["triggers"][0]["payload"]["utterance"]
-                a_name = automation.get("name")
-                if (
-                    a_utterance is not None and a_utterance.lower() == utterance.lower()
-                ) or (a_name and a_name.lower() == utterance.lower()):
-                    automation_id = automation["automationId"]
-                    sequence = automation["sequence"]
-            if automation_id is None or sequence is None:
-                _LOGGER.debug(
-                    "%s: No routine found for %s",
-                    hide_email(self._login.email),
-                    utterance,
-                )
+        def _populate_device_info(node) -> None:
+            """Walk node structure and replace ALEXA_CURRENT_* placeholders."""
+            if node is None:
                 return
-            new_nodes = []
-            if "nodesToExecute" in sequence["startNode"]:
-                # multiple sequences
-                for node in sequence["startNode"]["nodesToExecute"]:
-                    if "nodesToExecute" in node:
-                        # "@type":"com.amazon.alexa.behaviors.model.ParallelNode",
-                        # nested nodesToExecute
-                        for subnode in node["nodesToExecute"]:
-                            _populate_device_info(subnode)
-                    else:
-                        # "@type":"com.amazon.alexa.behaviors.model.SerialNode",
-                        # nonNested nodesToExecute
-                        _populate_device_info(node)
-                    new_nodes.append(node)
-                sequence["startNode"]["nodesToExecute"] = new_nodes
-                await self.run_behavior(
-                    sequence["startNode"]["nodesToExecute"],
-                    queue_delay=queue_delay,
+
+            if isinstance(node, list):
+                for item in node:
+                    _populate_device_info(item)
+                return
+
+            if not isinstance(node, dict):
+                return
+
+            if node.get("deviceType") == "ALEXA_CURRENT_DEVICE_TYPE":
+                node["deviceType"] = self._device._device_type
+            if node.get("deviceSerialNumber") == "ALEXA_CURRENT_DSN":
+                node["deviceSerialNumber"] = self._device.device_serial_number
+            if node.get("locale") == "ALEXA_CURRENT_LOCALE":
+                node["locale"] = self._device._locale or DEFAULT_LOCALE
+
+            for v in node.values():
+                if isinstance(v, (dict, list)):
+                    _populate_device_info(v)
+
+        # Fetch automations (routines)
+        if not (automations := await AlexaAPI.get_automations(self._login)):
+            return
+
+        utterance_cf = utterance.casefold()
+        automation_id = None
+        sequence = None
+
+        for automation in automations:
+            if not isinstance(automation, dict):
+                continue
+
+            # 1) Name match first (covers device-trigger routines)
+            if (
+                isinstance(name := automation.get("name"), str)
+                and name.casefold() == utterance_cf
+            ):
+                automation_id = automation.get("automationId")
+                seq = automation.get("sequence")
+                sequence = seq if isinstance(seq, dict) else None
+                break
+
+            # 2) Fallback: spoken utterance match (CustomUtterance only)
+            if not (
+                isinstance(triggers := automation.get("triggers"), list)
+                and triggers
+                and isinstance(triggers[0], dict)
+                and triggers[0].get("type") == "CustomUtterance"
+                and isinstance(payload := triggers[0].get("payload"), dict)
+            ):
+                continue
+
+            if (
+                isinstance(u := payload.get("utterance"), str)
+                and u.casefold() == utterance_cf
+            ) or (
+                isinstance(utterances := payload.get("utterances"), list)
+                and any(
+                    isinstance(x, str) and x.casefold() == utterance_cf
+                    for x in utterances
                 )
-            else:
-                # Single entry with no nodesToExecute
-                _populate_device_info(sequence["startNode"])
-                await self.run_behavior(
-                    sequence["startNode"],
-                    queue_delay=queue_delay,
-                )
+            ):
+                automation_id = automation.get("automationId")
+                seq = automation.get("sequence")
+                sequence = seq if isinstance(seq, dict) else None
+                break
+
+        if automation_id is None or sequence is None:
+            _LOGGER.debug(
+                "%s: No routine found for %s",
+                hide_email(self._login.email),
+                utterance,
+            )
+            return
+
+        if not isinstance(start_node := sequence.get("startNode"), dict):
+            _LOGGER.debug(
+                "%s: Routine %s found for %s, but sequence.startNode is "
+                "missing/invalid",
+                hide_email(self._login.email),
+                automation_id,
+                utterance,
+            )
+            return
+
+        _populate_device_info(start_node)
+
+        nodes = start_node.get("nodesToExecute")
+        await self.run_behavior(
+            nodes if isinstance(nodes, list) else start_node,
+            queue_delay=queue_delay,
+        )
 
     @_catch_all_exceptions
     async def play_music(
