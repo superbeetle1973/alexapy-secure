@@ -167,7 +167,7 @@ class AlexaLogin:
         self.proxy_url: str = ""
         _LOGGER.debug(
             "Login created for %s - %s",
-            obfuscate(self.email),
+            hide_email(self.email),
             self.url,
         )
         self._create_session()
@@ -276,7 +276,10 @@ class AlexaLogin:
 
         """
         if otp_secret:
-            _LOGGER.debug("Creating TOTP for %s", hide_serial(otp_secret))
+            _LOGGER.debug(
+                "Creating TOTP with authenticator app key %s",
+                hide_serial(otp_secret),
+            )
             try:
                 self._totp = pyotp.TOTP(otp_secret)
                 self.get_totp_token()
@@ -304,7 +307,10 @@ class AlexaLogin:
         """
         if self._totp:
             token: str = self._totp.now()
-            _LOGGER.debug("Generating OTP %s", token)
+            _LOGGER.debug(
+                "Generated OTP: %s",
+                token[:2] + "**" + token[4:],
+             )
             return token
         _LOGGER.debug("Unable to generate OTP; 2FA app key not configured")
         return ""
@@ -319,7 +325,7 @@ class AlexaLogin:
             if cookies_txt:
                 _LOGGER.debug(
                     "Saving passed in cookie to %s\n%s",
-                    self._cookiefile[0],
+                    self._cookiefile[0].replace(self.email, hide_email(self.email)),
                     repr(cookies_txt),
                 )
                 async with aiofiles.open(self._cookiefile[0], mode="w") as localfile:
@@ -328,11 +334,17 @@ class AlexaLogin:
                     except (OSError, EOFError, TypeError, AttributeError) as ex:
                         _LOGGER.debug(
                             "Error saving passed in cookie to %s: %s",
-                            self._cookiefile[0],
+                            self._cookiefile[0].replace(
+                                self.email,
+                                hide_email(self.email),
+                            ),
                             EXCEPTION_TEMPLATE.format(type(ex).__name__, ex.args),
                         )
             for cookiefile in self._cookiefile:
-                _LOGGER.debug("Searching for cookies from %s", cookiefile)
+                _LOGGER.debug(
+                    "Searching for cookies from %s",
+                     cookiefile.replace(self.email, hide_email(self.email)),
+                )
                 if loaded:
                     break
                 numcookies = 0
@@ -340,7 +352,10 @@ class AlexaLogin:
                     continue
                 if loaded and cookiefile != self._cookiefile[0]:
                     await delete_cookie(cookiefile)
-                _LOGGER.debug("Trying to load cookie from file %s", cookiefile)
+                _LOGGER.debug(
+                    "Trying to load cookie from file %s",
+                    cookiefile.replace(self.email, hide_email(self.email)),
+                )
                 try:
                     async with aiofiles.open(cookiefile, "rb") as myfile:
                         cookies = pickle.loads(await myfile.read())
@@ -359,14 +374,14 @@ class AlexaLogin:
                     except (ValueError, http.cookiejar.LoadError) as ex:
                         _LOGGER.debug(
                             "Cookie %s is truncated: %s",
-                            cookiefile,
+                            cookiefile.replace(self.email, hide_email(self.email)),
                             EXCEPTION_TEMPLATE.format(type(ex).__name__, ex.args),
                         )
                         continue
                 except (OSError, EOFError) as ex:
                     _LOGGER.debug(
                         "Error loading cookie from %s: %s",
-                        cookiefile,
+                        cookiefile.replace(self.email, hide_email(self.email)),
                         EXCEPTION_TEMPLATE.format(type(ex).__name__, ex.args),
                     )
                     continue
@@ -430,15 +445,22 @@ class AlexaLogin:
                     loaded = True
                     if cookiefile != self._cookiefile[0]:
                         _LOGGER.debug(
-                            "Migrating old cookiefile to %s ", self._cookiefile[0]
+                            "Migrating old cookiefile to %s ",
+                            self._cookiefile[0].replace(
+                                self.email,
+                                hide_email(self.email),
+                            ),
                         )
                         try:
                             await aioos.rename(cookiefile, self._cookiefile[0])
                         except (OSError, EOFError, TypeError, AttributeError) as ex:
                             _LOGGER.debug(
                                 "Error moving cookie from %s to %s: %s",
-                                cookiefile,
-                                self._cookiefile[0],
+                                cookiefile.replace(self.email, hide_email(self.email)),
+                                self._cookiefile[0].replace(
+                                    self.email,
+                                    hide_email(self.email),
+                                ),
                                 EXCEPTION_TEMPLATE.format(type(ex).__name__, ex.args),
                             )
         return return_cookies
@@ -454,7 +476,7 @@ class AlexaLogin:
 
     async def reset(self) -> None:
         """Remove data related to existing login."""
-        _LOGGER.debug("Resetting Login for %s - %s", self.email, self.url)
+        _LOGGER.debug("Resetting Login for %s - %s", hide_email(self.email), self.url)
         await self.close()
         self._session = None
         self._data = None
@@ -555,14 +577,14 @@ class AlexaLogin:
             if "@" in self.email:
                 _LOGGER.debug(
                     "Logged in as %s to %s with id: %s",
-                    email,
+                    hide_email(email),
                     self.url,
                     self.customer_id,
                 )
             else:
                 _LOGGER.debug(
                     "Logged in as to %s mobile account %s with %s",
-                    email,
+                    hide_email(email),
                     self.url,
                     self.customer_id,
                 )
@@ -770,11 +792,14 @@ class AlexaLogin:
                 except (OSError, EOFError, TypeError, AttributeError) as ex:
                     _LOGGER.debug(
                         "Error saving pickled cookie to %s: %s",
-                        self._cookiefile[0],
+                        self._cookiefile[0].replace(self.email, hide_email(self.email)),
                         EXCEPTION_TEMPLATE.format(type(ex).__name__, ex.args),
                     )
             elif (cookiefile) and os.path.exists(cookiefile):
-                _LOGGER.debug("Removing outdated cookiefile %s", cookiefile)
+                _LOGGER.debug(
+                    "Removing outdated cookiefile %s",
+                    cookiefile.replace(self.email, hide_email(self.email)),
+                )
                 await delete_cookie(cookiefile)
         if self._debug:
             _LOGGER.debug("Session Cookies:\n%s", self._print_session_cookies())
@@ -793,11 +818,14 @@ class AlexaLogin:
                 except (OSError, EOFError, TypeError, AttributeError) as ex:
                     _LOGGER.debug(
                         "Error deleting cookiefile %s: %s",
-                        self._cookiefile[0],
+                        self._cookiefile[0].replace(self.email, hide_email(self.email)),
                         EXCEPTION_TEMPLATE.format(type(ex).__name__, ex.args),
                     )
         if self._debug:
-            _LOGGER.debug("Deleted:\n%s", self._cookiefile)
+            _LOGGER.debug(
+                "Deleted:\n%s",
+                self._cookiefile.replace(self.email, hide_email(self.email))
+            )
 
     async def get_tokens(self) -> bool:
         """Get access and refresh tokens after registering device using cookies.
@@ -1786,9 +1814,9 @@ class AlexaLogin:
         """Perform final steps after successful login."""
         _LOGGER.debug(
             "Login confirmed for %s - %s; saving cookie to %s",
-            self.email,
+            hide_email(self.email),
             self.url,
-            self._cookiefile[0],
+            self._cookiefile[0].replace(self.email, hide_email(self.email)),
         )
         self.status = {}
         self.status["login_successful"] = True

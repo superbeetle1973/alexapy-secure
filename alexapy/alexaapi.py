@@ -25,14 +25,21 @@ from aiohttp import ClientConnectionError, ClientResponse
 from yarl import URL
 
 from .alexalogin import AlexaLogin
-from .const import CALL_VERSION, GQL_SMARTHOME_QUERY
+from .const import (
+    ALEXA_API_BASE,
+    API_USER_AGENT,
+    CALL_VERSION,
+    DEFAULT_ACCEPT_LANGUAGE,
+    DEFAULT_LOCALE,
+    GQL_SMARTHOME_QUERY,
+)
 from .errors import (
     AlexapyConnectionError,
     AlexapyLoginCloseRequested,
     AlexapyLoginError,
     AlexapyTooManyRequestsError,
 )
-from .helpers import _catch_all_exceptions, get_json_value, hide_email
+from .helpers import _catch_all_exceptions, get_json_value, hide_email, hide_serial
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -122,6 +129,102 @@ class AlexaAPI:
                     )
             return True
         return False
+
+    @staticmethod
+    async def _get_alexa_api_base(login: AlexaLogin) -> str:
+        """Return the base URL for the Alexa REST API (e.g. https://na-api-alexa.amazon.com)."""
+        # Cached?
+        cached = getattr(login, "_alexa_api_url", None)
+        if cached:
+            _LOGGER.debug(
+                "%s: Returning cached url: %s",
+                hide_email(login.email),
+                cached
+            )
+            return cached
+
+        session = login.session
+        if session.closed:
+            raise AlexapyLoginError("Session is closed")
+
+        # Try /api/endpoints on the web host, e.g. https://alexa.amazon.ca/api/endpoints
+        # login.url is usually 'amazon.ca' or 'amazon.com'
+        endpoints_url = URL(f"https://alexa.{login.url}/api/endpoints")
+
+        headers = getattr(login, "_headers", {}) or {}
+        # Make sure we have some UA + Accept to look like a real client
+        local_headers = headers.copy()
+        local_headers.setdefault("User-Agent", API_USER_AGENT)
+        local_headers.setdefault("Accept", "application/json")
+
+        try:
+            resp = await session.get(
+                endpoints_url,
+                headers=local_headers,
+                ssl=login._ssl
+            )
+            text = await resp.text()
+            _LOGGER.debug(
+                "%s: /api/endpoints GET %s returned %s:%s:%s",
+                hide_email(login.email),
+                endpoints_url,
+                resp.status,
+                resp.reason,
+                resp.content_type,
+            )
+            _LOGGER.debug("%s: Response text: %s", hide_email(login.email), text)
+            if resp.status == 200:
+                try:
+                    data = json.loads(text)
+                    api_url = (
+                         data.get("websiteApiUrl", "")
+                        .rstrip("/")
+                    )
+                    if api_url:
+                        login._alexa_api_url = api_url
+                        _LOGGER.debug(
+                            "%s: Using websiteApiUrl from /api/endpoints: %s",
+                            hide_email(login.email),
+                            api_url,
+                        )
+                        return api_url
+                    else:
+                        _LOGGER.debug(
+                            "%s: Unable to extract websiteApiUrl from /api/endpoints",
+                            hide_email(login.email)
+                        )
+                except ValueError:
+                    _LOGGER.debug(
+                        "%s: /api/endpoints invalid JSON: %s",
+                        hide_email(login.email),
+                        hide_serial(text),
+                    )
+        except ClientConnectionError as exc:
+            _LOGGER.debug(
+                "%s: /api/endpoints connection error: %s",
+                hide_email(login.email),
+                exc,
+            )
+
+        # Fallback: use region-based default, then web host as last resort
+        domain = getattr(login, "url", "")  # e.g. 'amazon.ca'
+        suffix = ""
+        for sfx in ALEXA_API_BASE:
+            if domain.endswith(sfx[1:]):  # strip leading dot
+                suffix = sfx
+                break
+
+        api_base = ALEXA_API_BASE.get(suffix)
+        if not api_base:
+            api_base = f"https://alexa.{domain}"
+
+        login._alexa_api_url = api_base.rstrip("/")
+        _LOGGER.debug(
+            "%s: Falling back to default alexa API base: %s",
+            hide_email(login.email),
+            login._alexa_api_url,
+        )
+        return login._alexa_api_url
 
     @classmethod
     async def _process_response(
@@ -319,12 +422,14 @@ class AlexaAPI:
         url: URL = URL("https://" + sub_domain + "." + login.url + uri).update_query(
             query
         )
-        # _LOGGER.debug("%s: %s: Trying static %s: %s : with uri: %s data %s query %s", hide_email(login.email) # noqa: E501
-        #               method,
-        #               url,
-        #               uri,
-        #               data,
-        #               query)
+        # _LOGGER.debug("%s: %s: Trying static %s: %s : with uri: %s data %s query %s",
+        #                hide_email(login.email)
+        #                method,
+        #                url,
+        #                uri,
+        #                data,
+        #                query,
+        #            )
         if login.close_requested:
             _LOGGER.debug(
                 "%s: Login object has been asked to close; ignoring %s request to %s with %s %s",  # noqa: E501
@@ -353,12 +458,11 @@ class AlexaAPI:
         response = await getattr(session, method)(
             url,
             json=data,
-            # cookies=login._cookies,
             headers=headers,
             ssl=login._ssl,
         )
         _LOGGER.debug(
-            "%s: static %s: %s returned %s:%s:%s",
+            "%s: static %s %s returned %s:%s:%s",
             hide_email(login.email),
             response.request_info.method,
             response.request_info.url,
@@ -367,6 +471,7 @@ class AlexaAPI:
             response.content_type,
         )
 
+        # (401 retry handling stays as-is here)
         if response.status == 401 and await login.test_loggedin():
             response = await getattr(session, method)(
                 url,
@@ -384,6 +489,67 @@ class AlexaAPI:
                 response.reason,
                 response.content_type,
             )
+
+        # ★★★ Error body logger + basic throttling retry ★★★
+        if response.status >= 400:
+            try:
+                body = await response.text()
+            except Exception:
+                body = "<unable to read body>"
+
+            _LOGGER.debug(
+                "HTTP static %s %s returned %s:%s; content_type=%s, body: %s",
+                hide_email(login.email),
+                response.request_info.url,
+                response.status,
+                response.reason,
+                response.content_type,
+                hide_serial(body),
+            )
+
+            # Simple, alexa-remote-style throttle handling
+            if (
+                response.status in (400, 429)
+                and isinstance(body, str)
+                and any(
+                    marker in body
+                    for marker in (
+                        "Rate exceeded",
+                        "ThrottlingException",
+                        "Too many requests"
+                    )
+                )
+                and not getattr(login, "_rate_retry_inflight", False)
+            ):
+                # Choose a delay similar to alexa-remote.js
+                delay = random.uniform(10.0, 13.0)
+                if "Too many requests" in body:
+                    delay += 20.0 + random.uniform(0.0, 30.0)
+
+                _LOGGER.debug(
+                    "%s: Throttled (%s); retrying static %s %s once in %.1fs",
+                    hide_email(login.email),
+                    body,
+                    method,
+                    url,
+                    delay,
+                )
+
+                # Prevent concurrent mass retries on the same login
+                login._rate_retry_inflight = True
+                try:
+                    await asyncio.sleep(delay)
+                    return await AlexaAPI._static_request(
+                        method,
+                        login,
+                        uri,
+                        data=data,
+                        additional_headers=additional_headers,
+                        query=query,
+                        sub_domain=sub_domain,
+                    )
+                finally:
+                    login._rate_retry_inflight = False
 
         return await AlexaAPI._process_response(response, login)
 
@@ -532,7 +698,9 @@ class AlexaAPI:
         operation_payload = {
             "deviceType": self._device._device_type,
             "deviceSerialNumber": self._device.device_serial_number,
-            "locale": (self._device._locale if self._device._locale else "en-US"),
+            "locale": (
+                self._device._locale if self._device._locale else DEFAULT_LOCALE
+            ),
             "customerId": (
                 self._login.customer_id if customer_id is None else customer_id
             ),
@@ -585,7 +753,9 @@ class AlexaAPI:
                 "deviceType": self._device._device_type,
                 "deviceSerialNumber": self._device.device_serial_number,
             },
-            "locale": (self._device._locale if self._device._locale else "en-US"),
+            "locale": (
+                self._device._locale if self._device._locale else DEFAULT_LOCALE
+            ),
             "customerId": (
                 self._login.customer_id if customer_id is None else customer_id
             ),
@@ -646,93 +816,115 @@ class AlexaAPI:
         This allows running of defined Alexa automation routines.
 
         Args:
-            utterance (string): The Alexa utterance to run the routine.
-            customer_id (string): CustomerId to use for authorization. When none
-                             specified this defaults to the logged in user. Used
-                             with households where others may have their own
-                             music.
-            queue_delay (float, optional): The number of seconds to wait
-                                        for commands to queue together.
-                                        Defaults to 1.5.
-                                        Must be positive.
+            utterance (string):
+                The Alexa routine name or its voice utterance to run the routine.
+            customer_id (string):
+                CustomerId to use for authorization.
+                When none specified this defaults to the logged in user.
+                Used with households where others may have their own music.
+            queue_delay (float, optional):
+                The number of seconds to wait for commands to queue together.
+                Defaults to 1.5.
+                Must be positive.
 
         """
 
-        def _populate_device_info(node):
-            """Search node and replace with this Alexa's device_info."""
-            if "devices" in node:
-                list(map(_populate_device_info, node["devices"]))
-            elif "targetDevice" in node:
-                _populate_device_info(node["targetDevice"])
-            elif "operationPayload" in node:
-                _populate_device_info(node["operationPayload"])
-            else:
-                if (
-                    "deviceType" in node
-                    and node["deviceType"] == "ALEXA_CURRENT_DEVICE_TYPE"
-                ):
-                    (node["deviceType"]) = self._device._device_type
-                if (
-                    "deviceSerialNumber" in node
-                    and node["deviceSerialNumber"] == "ALEXA_CURRENT_DSN"
-                ):
-                    (node["deviceSerialNumber"]) = self._device.device_serial_number
-                if "locale" in node and node["locale"] == "ALEXA_CURRENT_LOCALE":
-                    (node["locale"]) = (
-                        self._device._locale if self._device._locale else "en-US"
-                    )
-
-        if automations := await AlexaAPI.get_automations(self._login):
-            automation_id = None
-            sequence = None
-            for automation in automations:
-                # skip other automations (e.g., time, GPS, buttons)
-                if not isinstance(
-                    automation, dict
-                ) or "utterance" not in automation.get("triggers", []).get(0, {}).get(
-                    "payload"
-                ):
-                    continue
-                a_utterance = automation["triggers"][0]["payload"]["utterance"]
-                a_name = automation.get("name")
-                if (
-                    a_utterance is not None and a_utterance.lower() == utterance.lower()
-                ) or (a_name and a_name.lower() == utterance.lower()):
-                    automation_id = automation["automationId"]
-                    sequence = automation["sequence"]
-            if automation_id is None or sequence is None:
-                _LOGGER.debug(
-                    "%s: No routine found for %s",
-                    hide_email(self._login.email),
-                    utterance,
-                )
+        def _populate_device_info(node) -> None:
+            """Walk node structure and replace ALEXA_CURRENT_* placeholders."""
+            if node is None:
                 return
-            new_nodes = []
-            if "nodesToExecute" in sequence["startNode"]:
-                # multiple sequences
-                for node in sequence["startNode"]["nodesToExecute"]:
-                    if "nodesToExecute" in node:
-                        # "@type":"com.amazon.alexa.behaviors.model.ParallelNode",
-                        # nested nodesToExecute
-                        for subnode in node["nodesToExecute"]:
-                            _populate_device_info(subnode)
-                    else:
-                        # "@type":"com.amazon.alexa.behaviors.model.SerialNode",
-                        # nonNested nodesToExecute
-                        _populate_device_info(node)
-                    new_nodes.append(node)
-                sequence["startNode"]["nodesToExecute"] = new_nodes
-                await self.run_behavior(
-                    sequence["startNode"]["nodesToExecute"],
-                    queue_delay=queue_delay,
+
+            if isinstance(node, list):
+                for item in node:
+                    _populate_device_info(item)
+                return
+
+            if not isinstance(node, dict):
+                return
+
+            if node.get("deviceType") == "ALEXA_CURRENT_DEVICE_TYPE":
+                node["deviceType"] = self._device._device_type
+            if node.get("deviceSerialNumber") == "ALEXA_CURRENT_DSN":
+                node["deviceSerialNumber"] = self._device.device_serial_number
+            if node.get("locale") == "ALEXA_CURRENT_LOCALE":
+                node["locale"] = self._device._locale or DEFAULT_LOCALE
+
+            for v in node.values():
+                if isinstance(v, (dict, list)):
+                    _populate_device_info(v)
+
+        # Fetch automations (routines)
+        if not (automations := await AlexaAPI.get_automations(self._login)):
+            return
+
+        utterance_cf = utterance.casefold()
+        automation_id = None
+        sequence = None
+
+        for automation in automations:
+            if not isinstance(automation, dict):
+                continue
+
+            # 1) Name match first (covers device-trigger routines)
+            if (
+                isinstance(name := automation.get("name"), str)
+                and name.casefold() == utterance_cf
+            ):
+                automation_id = automation.get("automationId")
+                seq = automation.get("sequence")
+                sequence = seq if isinstance(seq, dict) else None
+                break
+
+            # 2) Fallback: spoken utterance match (CustomUtterance only)
+            if not (
+                isinstance(triggers := automation.get("triggers"), list)
+                and triggers
+                and isinstance(triggers[0], dict)
+                and triggers[0].get("type") == "CustomUtterance"
+                and isinstance(payload := triggers[0].get("payload"), dict)
+            ):
+                continue
+
+            if (
+                isinstance(u := payload.get("utterance"), str)
+                and u.casefold() == utterance_cf
+            ) or (
+                isinstance(utterances := payload.get("utterances"), list)
+                and any(
+                    isinstance(x, str) and x.casefold() == utterance_cf
+                    for x in utterances
                 )
-            else:
-                # Single entry with no nodesToExecute
-                _populate_device_info(sequence["startNode"])
-                await self.run_behavior(
-                    sequence["startNode"],
-                    queue_delay=queue_delay,
-                )
+            ):
+                automation_id = automation.get("automationId")
+                seq = automation.get("sequence")
+                sequence = seq if isinstance(seq, dict) else None
+                break
+
+        if automation_id is None or sequence is None:
+            _LOGGER.debug(
+                "%s: No routine found for %s",
+                hide_email(self._login.email),
+                utterance,
+            )
+            return
+
+        if not isinstance(start_node := sequence.get("startNode"), dict):
+            _LOGGER.debug(
+                "%s: Routine %s found for %s, but sequence.startNode is "
+                "missing/invalid",
+                hide_email(self._login.email),
+                automation_id,
+                utterance,
+            )
+            return
+
+        _populate_device_info(start_node)
+
+        nodes = start_node.get("nodesToExecute")
+        await self.run_behavior(
+            nodes if isinstance(nodes, list) else start_node,
+            queue_delay=queue_delay,
+        )
 
     @_catch_all_exceptions
     async def play_music(
@@ -995,7 +1187,9 @@ class AlexaAPI:
         )
         content = [
             {
-                "locale": (self._device._locale if self._device._locale else "en-US"),
+                "locale": (
+                    self._device._locale if self._device._locale else DEFAULT_LOCALE
+                ),
                 "display": display,
                 "speak": speak,
             }
@@ -1769,21 +1963,138 @@ class AlexaAPI:
         return details
 
     @staticmethod
+    def _should_skip_notifications(email: str, now: float) -> bool:
+        """Return True if we should skip notifications due to cooldown."""
+        if not hasattr(AlexaAPI, "_notif_last_call"):
+            AlexaAPI._notif_last_call = {}
+
+        last = AlexaAPI._notif_last_call.get(email, 0.0)
+        cooldown = 10
+        if now - last < cooldown:
+            _LOGGER.debug(
+                "%s: Skipping alexapy get_notifications; last %.1fs ago (cooldown %ss)",
+                hide_email(email),
+                now - last,
+                cooldown,
+            )
+            return True
+
+        AlexaAPI._notif_last_call[email] = now
+        return False
+
+    @staticmethod
+    def _build_notifications_headers(login: AlexaLogin) -> dict[str, str]:
+        """Build headers for the notifications request."""
+        base_headers = getattr(login, "_headers", {}) or {}
+        cookie = base_headers.get("Cookie") or base_headers.get("cookie")
+        csrf = (
+            base_headers.get("anti-csrftoken-a2z")
+            or base_headers.get("csrf")
+            or base_headers.get("x-amzn-csrf")
+        )
+
+        headers: dict[str, str] = {}
+        if cookie:
+            headers["Cookie"] = cookie
+        if csrf:
+            if "anti-csrftoken-a2z" in base_headers:
+                headers["anti-csrftoken-a2z"] = csrf
+            else:
+                headers["csrf"] = csrf
+
+        headers["User-Agent"] = API_USER_AGENT
+        headers["Accept-Language"] = DEFAULT_ACCEPT_LANGUAGE
+        headers["Accept"] = "application/json"
+        headers["Connection"] = "keep-alive"
+
+        referer = base_headers.get("Referer") or base_headers.get("referer")
+        if referer:
+            headers["Referer"] = referer
+
+        return headers
+
+    @staticmethod
     @_catch_all_exceptions
     async def get_notifications(login: AlexaLogin) -> list[dict[str, Any]] | None:
-        """Get Alexa notifications.
+        """Get Alexa notifications using discovered API base."""
+        email = login.email
+        now = time.time()
 
-        Args:
-        login (AlexaLogin): Successfully logged in AlexaLogin
+        if AlexaAPI._should_skip_notifications(email, now):
+            return None
 
-        Returns json
+        session = login.session
+        if session.closed:
+            raise AlexapyLoginError("Session is closed")
 
-        """
-        response = await AlexaAPI._static_request("get", login, "/api/notifications")
-        # _LOGGER.debug("%s: Response: %s", hide_email(login.email),
-        #               response.json(content_type=None))
-        result, *_ = await get_json_value(response, "notifications", list)
-        return result
+        # 🔹 Use discovered base instead of hard-coded NA
+        api_base = await AlexaAPI._get_alexa_api_base(login)
+        ts = int(time.time() * 1000)
+        url = URL(api_base).with_path("/api/notifications").update_query(
+            {"cached": "true", "_": str(ts)}
+        )
+
+        headers = AlexaAPI._build_notifications_headers(login)
+
+        try:
+            resp = await session.get(url, headers=headers, ssl=login._ssl)
+        except ClientConnectionError as exc:
+            raise AlexapyConnectionError(str(exc)) from exc
+
+        body = await resp.text()
+        _LOGGER.debug(
+            "%s: notifications GET %s returned %s:%s:%s",
+            hide_email(email),
+            url,
+            resp.status,
+            resp.reason,
+            resp.content_type,
+        )
+        try:
+            parsed = json.loads(body)
+            count = len(parsed.get("notifications", []))
+            summary = f"{count} notifications"
+        except Exception:
+            summary = "<non-JSON body>"
+
+        _LOGGER.debug(
+            "%s: notifications GET JSON summary: %s",
+            hide_email(email),
+            summary,
+        )
+
+        if resp.status == 400 and "Rate exceeded" in body:
+            _LOGGER.debug(
+                "%s: notifications throttled (%s); not retrying this call",
+                hide_email(email),
+                hide_serial(body),
+            )
+            return None
+
+        if resp.status == 401:
+            login.status["login_successful"] = False
+            raise AlexapyLoginError(resp.reason)
+
+        if resp.status >= 400:
+            _LOGGER.debug(
+                "%s: notifications returning None due to status %s; body: %s",
+                hide_email(email),
+                resp.status,
+                hide_serial(body),
+            )
+            return None
+
+        try:
+            data = json.loads(body)
+        except ValueError:
+            _LOGGER.debug(
+                "%s: notifications invalid JSON body: %s",
+                hide_email(email),
+                hide_serial(body),
+            )
+            return None
+
+        return data.get("notifications")
 
     @staticmethod
     @_catch_all_exceptions

@@ -37,6 +37,17 @@ lint:
         - setup.cfg
         - pyproject.toml
 
+unit_tests:
+  stage: test
+  script:
+    - make test
+  rules:
+    - changes:
+        - alexapy/*
+        - tests/*
+        - pyproject.toml
+        - poetry.lock
+
 check_vulns:
   stage: test
   script:
