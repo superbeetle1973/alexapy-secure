@@ -1487,11 +1487,35 @@ class AlexaAPI:
         response = await AlexaAPI._static_request(
             "get", login, "/api/wake-word", query={"cached": "true"}
         )
-        wakeWords, *_ = await get_json_value(response, "wakeWords", list)
-        AlexaAPI.wake_words[login.email] = (
-            wakeWords if wakeWords else AlexaAPI.wake_words[login.email]
-        )
-        return AlexaAPI.wake_words[login.email]
+
+        wake_words, valid = await get_json_value(response, "wakeWords", list)
+
+        if not valid or not wake_words:
+            # Lightweight diagnostics without leaking payload contents
+            try:
+                body = await response.json(content_type=None)
+                if isinstance(body, dict):
+                    _LOGGER.debug(
+                        "Wake-word API returned no usable wakeWords. "
+                        "Top-level keys: %s",
+                        list(body.keys()),
+                    )
+                else:
+                    _LOGGER.debug(
+                        "Wake-word API returned unexpected JSON type: %s",
+                        type(body).__name__,
+                    )
+            except Exception as exc:
+                _LOGGER.debug(
+                    "Wake-word API JSON inspection failed: %s",
+                    exc,
+                )
+
+            # Safe fallback: return cached value or empty list
+            return AlexaAPI.wake_words.get(login.email, [])
+
+        AlexaAPI.wake_words[login.email] = wake_words
+        return wake_words
 
     @staticmethod
     @_catch_all_exceptions
@@ -1576,9 +1600,7 @@ class AlexaAPI:
             },
             sub_domain="www",
         )
-        if response is None:
-            return None
-        ret = []
+        ret: list[dict[str, Any]] = []
         customerHistoryRecords, valid = await get_json_value(
             response, "customerHistoryRecords", (list, NoneType)
         )
@@ -1586,66 +1608,64 @@ class AlexaAPI:
             return ret if valid else None
 
         for record in customerHistoryRecords:
-            o = {}
-            conv_parts = {}
-            if record["voiceHistoryRecordItems"]:
-                for item in record["voiceHistoryRecordItems"]:
-                    conv_parts[item["recordItemType"]] = conv_parts.get(
-                        item["recordItemType"], []
-                    )
-                    conv_parts[item["recordItemType"]].append(item)
+            o: dict[str, Any] = {}
+            conv_parts: dict[str, list[dict[str, Any]]] = {}
 
+            for item in record.get("voiceHistoryRecordItems") or []:
+                conv_parts.setdefault(item.get("recordItemType", ""), []).append(item)
+
+            if conv_parts:
                 o["conversionDetails"] = conv_parts
 
-            record_key = record["recordKey"].split("#")
-            o["deviceType"] = record_key[2] if record_key[2] else None
-            o["creationTimestamp"] = record.get("timestamp", None)
-            o["deviceSerialNumber"] = record_key[3]
-            o["description"] = {"summary": ""}
-            o["utteranceType"] = record["utteranceType"]
-            wake_word = await AlexaAPI.find_wake_word(login, record_key[3])
-            if (
-                "CUSTOMER_TRANSCRIPT" in conv_parts
-                or "ASR_REPLACEMENT_TEXT" in conv_parts
-            ):
-                if "CUSTOMER_TRANSCRIPT" in conv_parts:
-                    for trans in conv_parts["CUSTOMER_TRANSCRIPT"]:
-                        text = trans["transcriptText"]
-                        if wake_word and text.startswith(wake_word):
-                            text = text[len(wake_word) :].strip()
-                        elif text.startswith("alexa"):
-                            text = text[5:].strip()
-                        o["description"]["summary"] += text + ", "
+            record_key = (record.get("recordKey") or "").split("#")
+            o["deviceType"] = (
+                record_key[2]
+                if len(record_key) > 2 and record_key[2]
+                else None
+            )
+            o["creationTimestamp"] = record.get("timestamp")
+            o["deviceSerialNumber"] = record_key[3] if len(record_key) > 3 else None
+            o["utteranceType"] = record.get("utteranceType")
 
-                if "ASR_REPLACEMENT_TEXT" in conv_parts:
-                    for trans in conv_parts["ASR_REPLACEMENT_TEXT"]:
-                        text = trans["transcriptText"]
-                        if wake_word and text.startswith(wake_word):
-                            text = text[len(wake_word) :].strip()
-                        elif text.startswith("alexa"):
-                            text = text[5:].strip()
-                        o["description"]["summary"] += text + ", "
-                o["description"]["summary"] = o["description"]["summary"][
-                    0 : len(o["description"]["summary"]) - 2
-                ].strip()
+            wake_word = (
+                await AlexaAPI.find_wake_word(login, o["deviceSerialNumber"])
+                if o.get("deviceSerialNumber")
+                else None
+            )
+            lw = wake_word.lower() if wake_word else None
 
-                o["alexaResponse"] = ""
-                if (
-                    "ALEXA_RESPONSE" in conv_parts
-                    or "TTS_REPLACEMENT_TEXT" in conv_parts
-                ):
-                    if "ALEXA_RESPONSE" in conv_parts:
-                        for trans in conv_parts["ALEXA_RESPONSE"]:
-                            o["alexaResponse"] += trans["transcriptText"] + ", "
+            # -------- Summary (what the user said) --------
+            summary_parts: list[str] = []
+            for key in ("CUSTOMER_TRANSCRIPT", "ASR_REPLACEMENT_TEXT"):
+                for trans in conv_parts.get(key, []):
+                    text = (trans.get("transcriptText") or "").strip()
+                    if not text:
+                        continue
 
-                    if "TTS_REPLACEMENT_TEXT" in conv_parts:
-                        for trans in conv_parts["TTS_REPLACEMENT_TEXT"]:
-                            o["alexaResponse"] += trans["transcriptText"] + ", "
-                    o["alexaResponse"] = o["alexaResponse"][
-                        0 : len(o["alexaResponse"]) - 2
-                    ].strip()
+                    text_l = text.lower()
+                    if lw and text_l.startswith(lw):
+                        # strip original-length wake_word, then punctuation/space
+                        text = text[len(wake_word) :].lstrip(" ,:").strip()
+                    elif text_l.startswith("alexa"):
+                        text = text[5:].lstrip(" ,:").strip()
+
+                    if text:
+                        summary_parts.append(text)
+
+            o["description"] = {"summary": ", ".join(summary_parts)}
+
+            # -------- Alexa response (what Alexa said / TTS) --------
+            response_parts: list[str] = []
+            for key in ("ALEXA_RESPONSE", "TTS_REPLACEMENT_TEXT"):
+                for trans in conv_parts.get(key, []):
+                    text = (trans.get("transcriptText") or "").strip()
+                    if text:
+                        response_parts.append(text)
+
+            o["alexaResponse"] = ", ".join(response_parts)
 
             ret.append(o)
+
         return ret
 
     @staticmethod
@@ -1943,24 +1963,28 @@ class AlexaAPI:
         """Get the network of devices that Alexa is aware of.
 
         Args:
-        login: (AlexaLogin): Successfully logged in AlexaLogin
+            login: (AlexaLogin): Successfully logged in AlexaLogin
 
-        Returns json
+        Returns:
+            List of legacy appliance dicts, or None if no legacy appliances
+            are present or the response is missing.
         """
         network_detail = await AlexaAPI.get_devices_gql(login)
-        _LOGGER.debug(
-            "%s: get_devices_gql response: %s",
-            hide_email(login.email),
-            network_detail,
-        )
+        email = hide_email(login.email)
         if network_detail is None:
+            _LOGGER.warning("%s: get_devices_gql returned None", email)
             return None
-        details = []
+
+        details: list[dict[str, Any]] = []
         for el in network_detail:
-            if el.get("legacyAppliance", None) is None:
-                return None
-            details.append(el["legacyAppliance"])
-        return details
+            legacy = el.get("legacyAppliance")
+            if isinstance(legacy, dict):
+                details.append(legacy)
+            else:
+                _LOGGER.debug("%s: get_devices_gql skipped element: %s", email, el)
+
+        _LOGGER.debug("%s: get_devices_gql raw response: %s", email, network_detail)
+        return details or None
 
     @staticmethod
     def _should_skip_notifications(email: str, now: float) -> bool:

@@ -31,6 +31,8 @@ docs: docstyle
 setup_env:
 	pip install poetry
 test:
-	poetry run pytest -vv -s --durations=20 -o faulthandler_timeout=60 tests/test_get_notifications_refactor.py
+	poetry run pytest -vv -s --durations=20 -o faulthandler_timeout=60 \
+	    tests/test_get_notifications_refactor.py \
+		tests/test_get_wake_words.py
 typing:
 	poetry run mypy --ignore-missing-imports alexapy
