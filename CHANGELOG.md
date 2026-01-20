@@ -2,6 +2,13 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.15 (2026-01-20)
+
+### Fix
+
+* Customer history summary construction ([`71ba7f7`](https://gitlab.com/keatontaylor/alexapy/-/commit/71ba7f7478f25240b9ab2bffc1996c01ed43c044))
+* KeyError in get_wake_words() when no usable payload ([`8d7667c`](https://gitlab.com/keatontaylor/alexapy/-/commit/8d7667c66b9dcba8275d6d8c4ce5a777ea2cfe47))
+
 ## v1.29.14 (2025-12-28)
 
 ### Fix
