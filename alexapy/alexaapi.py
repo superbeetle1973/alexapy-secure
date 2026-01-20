@@ -1943,24 +1943,28 @@ class AlexaAPI:
         """Get the network of devices that Alexa is aware of.
 
         Args:
-        login: (AlexaLogin): Successfully logged in AlexaLogin
+            login: (AlexaLogin): Successfully logged in AlexaLogin
 
-        Returns json
+        Returns:
+            List of legacy appliance dicts, or None if no legacy appliances
+            are present or the response is missing.
         """
         network_detail = await AlexaAPI.get_devices_gql(login)
-        _LOGGER.debug(
-            "%s: get_devices_gql response: %s",
-            hide_email(login.email),
-            network_detail,
-        )
+        email = hide_email(login.email)
         if network_detail is None:
+            _LOGGER.warning("%s: get_devices_gql returned None", email)
             return None
-        details = []
+
+        details: list[dict[str, Any]] = []
         for el in network_detail:
-            if el.get("legacyAppliance", None) is None:
-                return None
-            details.append(el["legacyAppliance"])
-        return details
+            legacy = el.get("legacyAppliance")
+            if isinstance(legacy, dict):
+                details.append(legacy)
+            else:
+                _LOGGER.debug("%s: get_devices_gql skipped element: %s", email, el)
+
+        _LOGGER.debug("%s: get_devices_gql raw response: %s", email, network_detail)
+        return details or None
 
     @staticmethod
     def _should_skip_notifications(email: str, now: float) -> bool:
