@@ -1487,11 +1487,35 @@ class AlexaAPI:
         response = await AlexaAPI._static_request(
             "get", login, "/api/wake-word", query={"cached": "true"}
         )
-        wakeWords, *_ = await get_json_value(response, "wakeWords", list)
-        AlexaAPI.wake_words[login.email] = (
-            wakeWords if wakeWords else AlexaAPI.wake_words[login.email]
-        )
-        return AlexaAPI.wake_words[login.email]
+
+        wake_words, valid = await get_json_value(response, "wakeWords", list)
+
+        if not valid or not wake_words:
+            # Lightweight diagnostics without leaking payload contents
+            try:
+                body = await response.json(content_type=None)
+                if isinstance(body, dict):
+                    _LOGGER.debug(
+                        "Wake-word API returned no usable wakeWords. "
+                        "Top-level keys: %s",
+                        list(body.keys()),
+                    )
+                else:
+                    _LOGGER.debug(
+                        "Wake-word API returned unexpected JSON type: %s",
+                        type(body).__name__,
+                    )
+            except Exception as exc:
+                _LOGGER.debug(
+                    "Wake-word API JSON inspection failed: %s",
+                    exc,
+                )
+
+            # Safe fallback: return cached value or empty list
+            return AlexaAPI.wake_words.get(login.email, [])
+
+        AlexaAPI.wake_words[login.email] = wake_words
+        return wake_words
 
     @staticmethod
     @_catch_all_exceptions
