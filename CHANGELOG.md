@@ -2,6 +2,44 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.15 (2026-01-20)
+
+### Fix
+
+* Customer history summary construction ([`71ba7f7`](https://gitlab.com/keatontaylor/alexapy/-/commit/71ba7f7478f25240b9ab2bffc1996c01ed43c044))
+* KeyError in get_wake_words() when no usable payload ([`8d7667c`](https://gitlab.com/keatontaylor/alexapy/-/commit/8d7667c66b9dcba8275d6d8c4ce5a777ea2cfe47))
+
+## v1.29.14 (2025-12-28)
+
+### Fix
+
+* Run_routine() AttributeError ([`068eb38`](https://gitlab.com/keatontaylor/alexapy/-/commit/068eb38e6edfe062e7ef882e1d6f6ea9cea169dd))
+* Obfuscate sensitive info in log messages ([`86b24a5`](https://gitlab.com/keatontaylor/alexapy/-/commit/86b24a5664ae6b4b5361fe1e67d072808d55e3bf))
+
+## v1.29.13 (2025-12-13)
+
+### Fix
+
+* Type specification for automation list ([`569d8e5`](https://gitlab.com/keatontaylor/alexapy/-/commit/569d8e51c1038db5281732d91925ea4701c1c238))
+
+## v1.29.12 (2025-12-07)
+
+### Fix
+
+* Improve null-safety and type checks ([`b99b276`](https://gitlab.com/keatontaylor/alexapy/-/commit/b99b276c2e0088d66ba0e0a9142cc1a7753a6fcc))
+
+## v1.29.11 (2025-11-30)
+
+### Fix
+
+* Handle None in get_json_value() ([`6ff0b22`](https://gitlab.com/keatontaylor/alexapy/-/commit/6ff0b223daf999cd363f538ecadc5e8d2c94074c))
+
+## v1.29.10 (2025-11-23)
+
+### Fix
+
+* Error handling of get_devices_gql() ([`854b869`](https://gitlab.com/keatontaylor/alexapy/-/commit/854b869bb870276e90759a158fdb4fa4d63a7816))
+
 ## v1.29.9 (2025-11-08)
 
 ### Fix
