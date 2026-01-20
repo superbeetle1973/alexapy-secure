@@ -1576,9 +1576,7 @@ class AlexaAPI:
             },
             sub_domain="www",
         )
-        if response is None:
-            return None
-        ret = []
+        ret: list[dict[str, Any]] = []
         customerHistoryRecords, valid = await get_json_value(
             response, "customerHistoryRecords", (list, NoneType)
         )
@@ -1586,66 +1584,64 @@ class AlexaAPI:
             return ret if valid else None
 
         for record in customerHistoryRecords:
-            o = {}
-            conv_parts = {}
-            if record["voiceHistoryRecordItems"]:
-                for item in record["voiceHistoryRecordItems"]:
-                    conv_parts[item["recordItemType"]] = conv_parts.get(
-                        item["recordItemType"], []
-                    )
-                    conv_parts[item["recordItemType"]].append(item)
+            o: dict[str, Any] = {}
+            conv_parts: dict[str, list[dict[str, Any]]] = {}
 
+            for item in record.get("voiceHistoryRecordItems") or []:
+                conv_parts.setdefault(item.get("recordItemType", ""), []).append(item)
+
+            if conv_parts:
                 o["conversionDetails"] = conv_parts
 
-            record_key = record["recordKey"].split("#")
-            o["deviceType"] = record_key[2] if record_key[2] else None
-            o["creationTimestamp"] = record.get("timestamp", None)
-            o["deviceSerialNumber"] = record_key[3]
-            o["description"] = {"summary": ""}
-            o["utteranceType"] = record["utteranceType"]
-            wake_word = await AlexaAPI.find_wake_word(login, record_key[3])
-            if (
-                "CUSTOMER_TRANSCRIPT" in conv_parts
-                or "ASR_REPLACEMENT_TEXT" in conv_parts
-            ):
-                if "CUSTOMER_TRANSCRIPT" in conv_parts:
-                    for trans in conv_parts["CUSTOMER_TRANSCRIPT"]:
-                        text = trans["transcriptText"]
-                        if wake_word and text.startswith(wake_word):
-                            text = text[len(wake_word) :].strip()
-                        elif text.startswith("alexa"):
-                            text = text[5:].strip()
-                        o["description"]["summary"] += text + ", "
+            record_key = (record.get("recordKey") or "").split("#")
+            o["deviceType"] = (
+                record_key[2]
+                if len(record_key) > 2 and record_key[2]
+                else None
+            )
+            o["creationTimestamp"] = record.get("timestamp")
+            o["deviceSerialNumber"] = record_key[3] if len(record_key) > 3 else None
+            o["utteranceType"] = record.get("utteranceType")
 
-                if "ASR_REPLACEMENT_TEXT" in conv_parts:
-                    for trans in conv_parts["ASR_REPLACEMENT_TEXT"]:
-                        text = trans["transcriptText"]
-                        if wake_word and text.startswith(wake_word):
-                            text = text[len(wake_word) :].strip()
-                        elif text.startswith("alexa"):
-                            text = text[5:].strip()
-                        o["description"]["summary"] += text + ", "
-                o["description"]["summary"] = o["description"]["summary"][
-                    0 : len(o["description"]["summary"]) - 2
-                ].strip()
+            wake_word = (
+                await AlexaAPI.find_wake_word(login, o["deviceSerialNumber"])
+                if o.get("deviceSerialNumber")
+                else None
+            )
+            lw = wake_word.lower() if wake_word else None
 
-                o["alexaResponse"] = ""
-                if (
-                    "ALEXA_RESPONSE" in conv_parts
-                    or "TTS_REPLACEMENT_TEXT" in conv_parts
-                ):
-                    if "ALEXA_RESPONSE" in conv_parts:
-                        for trans in conv_parts["ALEXA_RESPONSE"]:
-                            o["alexaResponse"] += trans["transcriptText"] + ", "
+            # -------- Summary (what the user said) --------
+            summary_parts: list[str] = []
+            for key in ("CUSTOMER_TRANSCRIPT", "ASR_REPLACEMENT_TEXT"):
+                for trans in conv_parts.get(key, []):
+                    text = (trans.get("transcriptText") or "").strip()
+                    if not text:
+                        continue
 
-                    if "TTS_REPLACEMENT_TEXT" in conv_parts:
-                        for trans in conv_parts["TTS_REPLACEMENT_TEXT"]:
-                            o["alexaResponse"] += trans["transcriptText"] + ", "
-                    o["alexaResponse"] = o["alexaResponse"][
-                        0 : len(o["alexaResponse"]) - 2
-                    ].strip()
+                    text_l = text.lower()
+                    if lw and text_l.startswith(lw):
+                        # strip original-length wake_word, then punctuation/space
+                        text = text[len(wake_word) :].lstrip(" ,:").strip()
+                    elif text_l.startswith("alexa"):
+                        text = text[5:].lstrip(" ,:").strip()
+
+                    if text:
+                        summary_parts.append(text)
+
+            o["description"] = {"summary": ", ".join(summary_parts)}
+
+            # -------- Alexa response (what Alexa said / TTS) --------
+            response_parts: list[str] = []
+            for key in ("ALEXA_RESPONSE", "TTS_REPLACEMENT_TEXT"):
+                for trans in conv_parts.get(key, []):
+                    text = (trans.get("transcriptText") or "").strip()
+                    if text:
+                        response_parts.append(text)
+
+            o["alexaResponse"] = ", ".join(response_parts)
 
             ret.append(o)
+
         return ret
 
     @staticmethod
