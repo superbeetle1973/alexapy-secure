@@ -2,6 +2,12 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.16 (2026-02-08)
+
+### Fix
+
+* Preserve POST body on Amazon redirect ([`235aae5`](https://gitlab.com/keatontaylor/alexapy/-/commit/235aae5ca48b72c6edd66f60c06a6eb2a3357227))
+
 ## v1.29.15 (2026-01-20)
 
 ### Fix
