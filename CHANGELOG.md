@@ -2,6 +2,12 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.17 (2026-02-20)
+
+### Fix
+
+* Don't log cancellation as timeout ([`2219ce9`](https://gitlab.com/keatontaylor/alexapy/-/commit/2219ce9797fda02dc5bef6299669f87fd1843d45))
+
 ## v1.29.16 (2026-02-08)
 
 ### Fix
