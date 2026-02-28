@@ -2,6 +2,12 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.18 (2026-02-28)
+
+### Fix
+
+* Propagate 429 for caller backoff ([`0a7df6f`](https://gitlab.com/keatontaylor/alexapy/-/commit/0a7df6f59ff8ffd14750f2c9edfe3ae02f56ccb7))
+
 ## v1.29.17 (2026-02-20)
 
 ### Fix
