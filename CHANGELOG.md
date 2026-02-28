@@ -2,6 +2,12 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.19 (2026-02-28)
+
+### Fix
+
+* Delay HTTP2 “open” callback ([`2e19723`](https://gitlab.com/keatontaylor/alexapy/-/commit/2e19723e1014cc0108af98c0bf843825a09d9270))
+
 ## v1.29.18 (2026-02-28)
 
 ### Fix
