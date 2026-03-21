@@ -2,6 +2,12 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.20 (2026-03-21)
+
+### Fix
+
+* Treat RemoteProtocolError as normal disconnect after open ([`c64035b`](https://gitlab.com/keatontaylor/alexapy/-/commit/c64035bedc19350bb833752b38ab6da710a45807))
+
 ## v1.29.19 (2026-02-28)
 
 ### Fix
