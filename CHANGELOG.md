@@ -2,6 +2,12 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.21 (2026-04-25)
+
+### Fix
+
+* Get_customer_history_records() crash ([`d783c97`](https://gitlab.com/keatontaylor/alexapy/-/commit/d783c9703bfff527fdca68333a942c7b0414b724))
+
 ## v1.29.20 (2026-03-21)
 
 ### Fix
