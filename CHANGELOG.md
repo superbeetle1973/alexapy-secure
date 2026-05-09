@@ -2,6 +2,36 @@
 
 <!--next-version-placeholder-->
 
+## v1.29.20 (2026-03-21)
+
+### Fix
+
+* Treat RemoteProtocolError as normal disconnect after open ([`c64035b`](https://gitlab.com/keatontaylor/alexapy/-/commit/c64035bedc19350bb833752b38ab6da710a45807))
+
+## v1.29.19 (2026-02-28)
+
+### Fix
+
+* Delay HTTP2 “open” callback ([`2e19723`](https://gitlab.com/keatontaylor/alexapy/-/commit/2e19723e1014cc0108af98c0bf843825a09d9270))
+
+## v1.29.18 (2026-02-28)
+
+### Fix
+
+* Propagate 429 for caller backoff ([`0a7df6f`](https://gitlab.com/keatontaylor/alexapy/-/commit/0a7df6f59ff8ffd14750f2c9edfe3ae02f56ccb7))
+
+## v1.29.17 (2026-02-20)
+
+### Fix
+
+* Don't log cancellation as timeout ([`2219ce9`](https://gitlab.com/keatontaylor/alexapy/-/commit/2219ce9797fda02dc5bef6299669f87fd1843d45))
+
+## v1.29.16 (2026-02-08)
+
+### Fix
+
+* Preserve POST body on Amazon redirect ([`235aae5`](https://gitlab.com/keatontaylor/alexapy/-/commit/235aae5ca48b72c6edd66f60c06a6eb2a3357227))
+
 ## v1.29.15 (2026-01-20)
 
 ### Fix
