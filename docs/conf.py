@@ -112,7 +112,7 @@ autoapi_dirs = [str(_root / project)]
 autoapi_keep_files = True
 autoapi_python_class_content = "both"
 autoapi_options = ["private-members=true"]
-autoapi_modules = {"alexapy": None}
+autoapi_modules = {"alexapy_secure": None}
 graphviz_output_format = "svg"
 
 today_fmt = "%Y-%m-%d"
