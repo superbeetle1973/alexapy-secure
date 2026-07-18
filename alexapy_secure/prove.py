@@ -1,11 +1,17 @@
 """End-to-end proof harness for the secureauth flow against real Amazon.
 
-Usage (interactive, run by a human):
-    python -m alexapy_secure.prove enroll [--domain amazon.com]
+Usage (run by a human):
+    python -m alexapy_secure.prove enroll-start [--domain amazon.com]
+    python -m alexapy_secure.prove enroll-finish "<pasted maplanding URL>"
     python -m alexapy_secure.prove refresh
     python -m alexapy_secure.prove cookies
     python -m alexapy_secure.prove probe
     python -m alexapy_secure.prove deregister
+
+enroll-start prints the login URL and saves the in-progress flow state so
+enroll-finish (a separate command, taking the pasted URL as an argument) can
+complete the exchange. This is the same state-decoupling the HA config flow
+uses between its two steps.
 
 Credentials are stored in ./secureauth-creds.json (0600). This harness is
 the "prove it" step from the design doc — it exercises enrollment, token
@@ -30,6 +36,7 @@ from .secureauth import (
 )
 
 DEFAULT_STORE = Path("secureauth-creds.json")
+DEFAULT_FLOW_STATE = Path("secureauth-flow.json")
 
 PROBE_PATHS = (
     "/api/users/me",
@@ -69,24 +76,37 @@ def _require_creds(store: CredentialStore) -> DeviceCredentials:
     return creds
 
 
-async def cmd_enroll(store: CredentialStore, domain: str) -> None:
+def cmd_enroll_start(flow_path: Path, domain: str) -> None:
     flow = EnrollmentFlow(domain=domain)
+    fd = os.open(flow_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        json.dump(flow.to_state(), handle)
     print("1. Open this URL in YOUR browser and log in to Amazon:\n")
     print(flow.oauth_url)
     print(
-        "\n2. After login you will land on an error/blank page at"
-        " /ap/maplanding — that is expected."
-        "\n3. Copy the FULL address-bar URL and paste it here."
-        "\n   (The code expires in ~5 minutes.)\n"
+        "\n2. After login you land on a blank/error page at /ap/maplanding"
+        " — expected."
+        "\n3. Copy the FULL address-bar URL and run:"
+        '\n     python -m alexapy_secure.prove enroll-finish "<that URL>"'
+        "\n   (The code expires in ~5 minutes.)"
     )
-    pasted = input("Paste redirect URL: ")
-    code = flow.parse_redirect_url(pasted)
+
+
+async def cmd_enroll_finish(
+    store: CredentialStore, flow_path: Path, pasted_url: str
+) -> None:
+    if not flow_path.exists():
+        sys.exit(f"No in-progress flow at {flow_path}; run enroll-start first.")
+    with open(flow_path, encoding="utf-8") as handle:
+        flow = EnrollmentFlow.from_state(json.load(handle))
+    code = flow.parse_redirect_url(pasted_url)
     print("Authorization code extracted; exchanging at /auth/register ...")
     async with aiohttp.ClientSession(
         headers={"User-Agent": _USER_AGENT}
     ) as session:
         creds = await flow.async_register(session, code)
     store.save(creds)
+    flow_path.unlink(missing_ok=True)
     print(
         f"PROOF enroll: OK — refresh_token + mac_dms stored at {store.path}"
         f" (0600); customer_id={creds.customer_id}; serial={creds.serial}."
@@ -152,14 +172,28 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "command",
-        choices=["enroll", "refresh", "cookies", "probe", "deregister"],
+        choices=[
+            "enroll-start",
+            "enroll-finish",
+            "refresh",
+            "cookies",
+            "probe",
+            "deregister",
+        ],
     )
+    parser.add_argument("url", nargs="?", help="pasted maplanding URL for enroll-finish")
     parser.add_argument("--domain", default="amazon.com")
     parser.add_argument("--store", default=str(DEFAULT_STORE))
+    parser.add_argument("--flow-state", default=str(DEFAULT_FLOW_STATE))
     args = parser.parse_args()
     store = CredentialStore(Path(args.store))
-    if args.command == "enroll":
-        asyncio.run(cmd_enroll(store, args.domain))
+    flow_path = Path(args.flow_state)
+    if args.command == "enroll-start":
+        cmd_enroll_start(flow_path, args.domain)
+    elif args.command == "enroll-finish":
+        if not args.url:
+            sys.exit('enroll-finish needs the pasted URL: prove enroll-finish "<URL>"')
+        asyncio.run(cmd_enroll_finish(store, flow_path, args.url))
     elif args.command == "refresh":
         asyncio.run(cmd_refresh(store))
     elif args.command == "cookies":

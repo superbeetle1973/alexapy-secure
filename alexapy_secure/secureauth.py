@@ -82,11 +82,38 @@ class EnrollmentFlow:
     Holds the PKCE verifier in memory only; a new flow gets fresh secrets.
     """
 
-    def __init__(self, domain: str = "amazon.com", serial: str | None = None) -> None:
+    def __init__(
+        self,
+        domain: str = "amazon.com",
+        serial: str | None = None,
+        code_verifier: str | None = None,
+    ) -> None:
         self.domain = domain
         self.serial = serial if serial else uuid4().hex.upper()
         self.code_verifier: str = (
-            base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
+            code_verifier
+            if code_verifier
+            else base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
+        )
+
+    def to_state(self) -> dict[str, str]:
+        """Serialize the flow so another process can complete the exchange.
+
+        Contains the PKCE verifier — persist only to a private, short-lived
+        location; delete once enrollment finishes.
+        """
+        return {
+            "domain": self.domain,
+            "serial": self.serial,
+            "code_verifier": self.code_verifier,
+        }
+
+    @classmethod
+    def from_state(cls, state: dict[str, Any]) -> "EnrollmentFlow":
+        return cls(
+            domain=state["domain"],
+            serial=state["serial"],
+            code_verifier=state["code_verifier"],
         )
 
     @property

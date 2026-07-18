@@ -108,3 +108,4 @@ venv.bak/
 .DS_Store
 .venv/
 secureauth-creds.json
+secureauth-flow.json
