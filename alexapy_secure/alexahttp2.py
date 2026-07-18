@@ -22,8 +22,8 @@ from typing import Any
 import certifi
 import httpx
 
-from alexapy.const import HTTP2_AUTHORITY, HTTP2_DEFAULT
-from alexapy.errors import AlexapyLoginError
+from alexapy_secure.const import HTTP2_AUTHORITY, HTTP2_DEFAULT
+from alexapy_secure.errors import AlexapyLoginError
 
 from .alexalogin import AlexaLogin
 

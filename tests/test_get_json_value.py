@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from aiohttp import ClientResponse
 
-from alexapy.helpers import get_json_value
+from alexapy_secure.helpers import get_json_value
 
 
 @pytest.mark.asyncio

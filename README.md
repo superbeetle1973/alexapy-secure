@@ -1,4 +1,16 @@
-# alexapy
+# alexapy-secure
+
+**Pre-alpha warning:** This is a work-in-progress fork of alexapy redesigned for secure authentication. The module imports as `alexapy_secure` to avoid site-packages collisions with upstream alexapy during side-by-side installation.
+
+## About This Fork
+
+This is the library component of the [alexa_media_player auth redesign](https://github.com/superbeetle1973/alexa-auth-redesign). The redesign eliminates stored Alexa credentials in favor of refresh-token-only authentication, improving security for Home Assistant users.
+
+**Upstream credit:** Originally created by [Keaton Taylor](https://gitlab.com/keatontaylor/alexapy) and maintained by [Alan Tse](https://gitlab.com/alandtse).
+
+---
+
+# alexapy (upstream)
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Python version compatibility](https://img.shields.io/pypi/pyversions/alexapy)](https://pypi.org/project/alexapy)

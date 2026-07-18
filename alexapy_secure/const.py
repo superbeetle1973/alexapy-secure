@@ -18,7 +18,7 @@ APP_NAME = "Alexa Media Player"
 # This is intentionally owned by alexapy rather than relying on aiohttp
 # CookieJar.save/load internals, which can change across aiohttp/Python
 # versions and may not support newly introduced cookie attributes.
-COOKIE_SERIALIZATION_FORMAT = "alexapy.cookies"
+COOKIE_SERIALIZATION_FORMAT = "alexapy_secure.cookies"
 COOKIE_SERIALIZATION_VERSION = 1
 
 # REST-style Alexa API hosts (for things like /api/notifications)

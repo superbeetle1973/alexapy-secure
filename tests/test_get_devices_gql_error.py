@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock, patch  # noqa: D100
 
 import pytest
 
-from alexapy import AlexaAPI
+from alexapy_secure import AlexaAPI
 
 
 def make_dummy_device():
@@ -65,7 +65,7 @@ async def run_test(response_value):
     api = AlexaAPI(device=device, login=login)
 
     with patch(
-        "alexapy.alexaapi.AlexaAPI._static_request", new_callable=AsyncMock
+        "alexapy_secure.alexaapi.AlexaAPI._static_request", new_callable=AsyncMock
     ) as mock_request:
         mock_request.return_value = response_value
         result = await api.get_devices_gql(login=login)

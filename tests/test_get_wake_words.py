@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from alexapy.alexaapi import AlexaAPI
+from alexapy_secure.alexaapi import AlexaAPI
 
 
 class FakeResponse:
@@ -37,7 +37,7 @@ async def test_get_wake_words_returns_cached_on_invalid(monkeypatch):
     response = FakeResponse(json_body={"foo": "bar"})
 
     monkeypatch.setattr(AlexaAPI, "_static_request", AsyncMock(return_value=response))
-    monkeypatch.setattr("alexapy.alexaapi.get_json_value", AsyncMock(return_value=(None, False)))
+    monkeypatch.setattr("alexapy_secure.alexaapi.get_json_value", AsyncMock(return_value=(None, False)))
 
     got = await AlexaAPI.get_wake_words(login)
 
@@ -53,7 +53,7 @@ async def test_get_wake_words_returns_empty_list_on_invalid_no_cache(monkeypatch
     response = FakeResponse(json_body={"something": "else"})
 
     monkeypatch.setattr(AlexaAPI, "_static_request", AsyncMock(return_value=response))
-    monkeypatch.setattr("alexapy.alexaapi.get_json_value", AsyncMock(return_value=(None, False)))
+    monkeypatch.setattr("alexapy_secure.alexaapi.get_json_value", AsyncMock(return_value=(None, False)))
 
     got = await AlexaAPI.get_wake_words(login)
 
@@ -70,7 +70,7 @@ async def test_get_wake_words_falls_back_when_valid_but_empty_list(monkeypatch):
     response = FakeResponse(json_body={"wakeWords": []})
 
     monkeypatch.setattr(AlexaAPI, "_static_request", AsyncMock(return_value=response))
-    monkeypatch.setattr("alexapy.alexaapi.get_json_value", AsyncMock(return_value=([], True)))
+    monkeypatch.setattr("alexapy_secure.alexaapi.get_json_value", AsyncMock(return_value=([], True)))
 
     got = await AlexaAPI.get_wake_words(login)
 
@@ -86,7 +86,7 @@ async def test_get_wake_words_updates_cache_on_valid(monkeypatch):
     response = FakeResponse(json_body={"wakeWords": new_value})
 
     monkeypatch.setattr(AlexaAPI, "_static_request", AsyncMock(return_value=response))
-    monkeypatch.setattr("alexapy.alexaapi.get_json_value", AsyncMock(return_value=(new_value, True)))
+    monkeypatch.setattr("alexapy_secure.alexaapi.get_json_value", AsyncMock(return_value=(new_value, True)))
 
     got = await AlexaAPI.get_wake_words(login)
 
@@ -102,7 +102,7 @@ async def test_get_wake_words_response_none_does_not_crash(monkeypatch):
     AlexaAPI.wake_words[login.email] = cached
 
     monkeypatch.setattr(AlexaAPI, "_static_request", AsyncMock(return_value=None))
-    monkeypatch.setattr("alexapy.alexaapi.get_json_value", AsyncMock(return_value=(None, False)))
+    monkeypatch.setattr("alexapy_secure.alexaapi.get_json_value", AsyncMock(return_value=(None, False)))
 
     got = await AlexaAPI.get_wake_words(login)
 
