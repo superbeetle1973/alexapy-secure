@@ -28,7 +28,7 @@ from aiohttp.http_websocket import WSCloseCode
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
-from alexapy.errors import AlexapyLoginError
+from alexapy_secure.errors import AlexapyLoginError
 
 from .alexalogin import AlexaLogin
 

@@ -1,17 +1,21 @@
 #  SPDX-License-Identifier: Apache-2.0
 [tool.poetry]
-name = "AlexaPy"
-version = "1.29.21"
-description = "Python API to control Amazon Echo Devices Programmatically."
+name = "alexapy-secure"
+version = "0.1.0.dev0"
+description = "Auth-redesigned fork of alexapy: no stored credentials, refresh-token-only"
 authors = [
   "Keaton Taylor <keatonstaylor@gmail.com>",
   "Alan Tse <alandtse@gmail.com",
+  "Marcus Rasmussen <marcus.rasmussen@gmail.com>",
 ]
 license = "Apache-2.0"
 readme = 'README.md'
-repository = "https://gitlab.com/keatontaylor/alexapy"
+repository = "https://github.com/superbeetle1973/alexapy-secure"
 keywords = ['amazon', 'alexa', 'homeassistant']
 include = ["LICENSE"]
+packages = [
+  { include = "alexapy_secure" }
+]
 
 
 [tool.poetry.dependencies]

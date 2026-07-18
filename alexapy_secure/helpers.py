@@ -25,7 +25,7 @@ from aiohttp import (
     ServerDisconnectedError,
 )
 
-import alexapy.alexalogin
+import alexapy_secure.alexalogin
 
 from .const import EXCEPTION_TEMPLATE
 from .errors import (
@@ -138,9 +138,9 @@ def obfuscate(item):
 def _catch_all_exceptions(func):
     @functools.wraps(func)
     async def wrapper(*args, **kwargs):
-        login: alexapy.alexalogin.AlexaLogin | None = None
+        login: alexapy_secure.alexalogin.AlexaLogin | None = None
         for arg in args:
-            if isinstance(arg, alexapy.alexalogin.AlexaLogin):
+            if isinstance(arg, alexapy_secure.alexalogin.AlexaLogin):
                 login = arg
                 break
         try:

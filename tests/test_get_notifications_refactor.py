@@ -5,9 +5,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from alexapy.alexaapi import AlexaAPI
-from alexapy.const import ALEXA_API_BASE, API_USER_AGENT, DEFAULT_ACCEPT_LANGUAGE
-from alexapy.errors import AlexapyConnectionError, AlexapyLoginError
+from alexapy_secure.alexaapi import AlexaAPI
+from alexapy_secure.const import ALEXA_API_BASE, API_USER_AGENT, DEFAULT_ACCEPT_LANGUAGE
+from alexapy_secure.errors import AlexapyConnectionError, AlexapyLoginError
 
 
 class FakeResponse:

@@ -16,8 +16,8 @@ import authcaptureproxy
 from bs4 import BeautifulSoup
 from yarl import URL
 
-from alexapy.alexalogin import AlexaLogin
-from alexapy.helpers import hide_email, hide_password
+from alexapy_secure.alexalogin import AlexaLogin
+from alexapy_secure.helpers import hide_email, hide_password
 
 _LOGGER = logging.getLogger(__name__)
 
