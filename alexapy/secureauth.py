@@ -377,21 +377,29 @@ class TokenManager:
                     ) from ex
         except aiohttp.ClientError as ex:
             raise AuthTransientError(f"Cookie exchange failed: {ex}") from ex
-        body = (parsed or {}).get("response", {})
+        # Walk the response defensively: any shape that isn't the expected
+        # nested dict/list structure (null response, list body, non-string
+        # cookie value, etc.) is a malformed response, not a usable session, so
+        # map it to a retryable error rather than letting an AttributeError or
+        # TypeError escape into the caller.
         cookies: dict[str, dict[str, str]] = {}
-        for domain, items in body.get("tokens", {}).get("cookies", {}).items():
-            cookies[domain] = {}
-            for item in items or []:
-                try:
+        try:
+            body = (parsed or {}).get("response") or {}
+            cookie_map = ((body.get("tokens") or {}).get("cookies")) or {}
+            for domain, items in cookie_map.items():
+                cookies[domain] = {}
+                for item in items or []:
                     value = item["Value"]
                     name = item["Name"]
-                except (KeyError, TypeError) as ex:
-                    raise AuthTransientError(
-                        f"Cookie exchange returned a malformed cookie entry: {ex}"
-                    ) from ex
-                if value.startswith('"') and value.endswith('"'):
-                    value = value[1:-1]
-                cookies[domain][name] = value
+                    if not isinstance(value, str) or not isinstance(name, str):
+                        raise TypeError("cookie Name/Value must be strings")
+                    if value.startswith('"') and value.endswith('"'):
+                        value = value[1:-1]
+                    cookies[domain][name] = value
+        except (AttributeError, TypeError, KeyError, ValueError) as ex:
+            raise AuthTransientError(
+                f"Cookie exchange returned a malformed response: {ex}"
+            ) from ex
         # A 200 with no cookies for the requested domain is not a usable session;
         # treat it as retryable rather than silently "succeeding" and letting
         # callers persist/keep credentials that never minted a session.

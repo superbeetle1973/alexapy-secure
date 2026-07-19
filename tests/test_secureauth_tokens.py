@@ -153,6 +153,30 @@ async def test_exchange_cookies_empty_jar_is_transient():
                 await TokenManager(CREDS).async_exchange_cookies(session)
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"response": None},
+        [],
+        {"response": {"tokens": None}},
+        {"response": {"tokens": {"cookies": {".amazon.com": [{"Name": "x"}]}}}},
+        {
+            "response": {
+                "tokens": {"cookies": {".amazon.com": [{"Name": 1, "Value": 2}]}}
+            }
+        },
+    ],
+)
+async def test_exchange_cookies_malformed_structure_is_transient(body):
+    async with ResponsesMockServer() as ars:
+        ars.add(
+            "www.amazon.com", "/ap/exchangetoken/cookies", "POST", _json_response(body)
+        )
+        async with aiohttp.ClientSession() as session:
+            with pytest.raises(AuthTransientError):
+                await TokenManager(CREDS).async_exchange_cookies(session)
+
+
 async def test_deregister_success_returns_true():
     async with ResponsesMockServer() as ars:
         ars.add(
