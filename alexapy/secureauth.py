@@ -369,17 +369,37 @@ class TokenManager:
                     raise AuthTransientError(
                         f"Cookie exchange failed with HTTP {response.status}"
                     )
-                body = (await response.json(content_type=None)).get("response", {})
+                try:
+                    parsed = await response.json(content_type=None)
+                except (json.JSONDecodeError, aiohttp.ClientError, ValueError) as ex:
+                    raise AuthTransientError(
+                        f"Cookie exchange returned an unreadable response: {ex}"
+                    ) from ex
         except aiohttp.ClientError as ex:
             raise AuthTransientError(f"Cookie exchange failed: {ex}") from ex
+        body = (parsed or {}).get("response", {})
         cookies: dict[str, dict[str, str]] = {}
         for domain, items in body.get("tokens", {}).get("cookies", {}).items():
             cookies[domain] = {}
-            for item in items:
-                value = item["Value"]
+            for item in items or []:
+                try:
+                    value = item["Value"]
+                    name = item["Name"]
+                except (KeyError, TypeError) as ex:
+                    raise AuthTransientError(
+                        f"Cookie exchange returned a malformed cookie entry: {ex}"
+                    ) from ex
                 if value.startswith('"') and value.endswith('"'):
                     value = value[1:-1]
-                cookies[domain][item["Name"]] = value
+                cookies[domain][name] = value
+        # A 200 with no cookies for the requested domain is not a usable session;
+        # treat it as retryable rather than silently "succeeding" and letting
+        # callers persist/keep credentials that never minted a session.
+        expected = f".{self.credentials.domain}"
+        if not cookies.get(expected):
+            raise AuthTransientError(
+                f"Cookie exchange returned no cookies for {expected}"
+            )
         return cookies
 
     async def async_deregister(self, session: aiohttp.ClientSession) -> bool:

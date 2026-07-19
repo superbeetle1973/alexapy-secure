@@ -132,12 +132,25 @@ async def test_exchange_cookies_parses_domains():
         }
     }
     async with ResponsesMockServer() as ars:
-        ars.add("www.amazon.com", "/ap/exchangetoken/cookies", "POST", _json_response(body))
+        ars.add(
+            "www.amazon.com", "/ap/exchangetoken/cookies", "POST", _json_response(body)
+        )
         async with aiohttp.ClientSession() as session:
             cookies = await TokenManager(CREDS).async_exchange_cookies(session)
 
     assert cookies[".amazon.com"]["at-main"] == "quoted-token"
     assert cookies[".amazon.com"]["sess-id"] == "plain"
+
+
+async def test_exchange_cookies_empty_jar_is_transient():
+    body = {"response": {"tokens": {"cookies": {}}}}
+    async with ResponsesMockServer() as ars:
+        ars.add(
+            "www.amazon.com", "/ap/exchangetoken/cookies", "POST", _json_response(body)
+        )
+        async with aiohttp.ClientSession() as session:
+            with pytest.raises(AuthTransientError):
+                await TokenManager(CREDS).async_exchange_cookies(session)
 
 
 async def test_deregister_success_returns_true():
