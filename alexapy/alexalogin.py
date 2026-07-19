@@ -412,7 +412,6 @@ def _is_flat_cookie_dict(cookies: dict[Any, Any]) -> bool:
     )
 
 
-
 class AlexaLogin:
     """Class to handle login connection to Alexa. This class will not reconnect.
 
@@ -647,12 +646,14 @@ class AlexaLogin:
             _LOGGER.debug(
                 "Generated OTP: %s",
                 token[:2] + "**" + token[4:],
-             )
+            )
             return token
         _LOGGER.debug("Unable to generate OTP; 2FA app key not configured")
         return ""
 
-    async def load_cookie(self, cookies_txt: str = "") -> dict[str, str] | None:  # noqa: PLR0915
+    async def load_cookie(
+        self, cookies_txt: str = ""
+    ) -> dict[str, str] | None:  # noqa: PLR0915
         """Load persisted cookies.
 
         The preferred format is alexapy's versioned JSON .cookies file.
@@ -1072,7 +1073,7 @@ class AlexaLogin:
                 _LOGGER.debug("Found link selection %s in %s ", digit, datum)
                 assert self._links is not None
                 if self._links.get(digit):
-                    (text, site) = self._links[digit]
+                    text, site = self._links[digit]
                     data[datum] = None
                     _LOGGER.debug("Going to link with text: %s href: %s ", text, site)
                     _LOGGER.debug("%s reset to %s ", datum, data[datum])
@@ -1140,7 +1141,11 @@ class AlexaLogin:
                 )
 
                 if post_resp is not None and post_resp.status in (
-                    301, 302, 303, 307, 308,
+                    301,
+                    302,
+                    303,
+                    307,
+                    308,
                 ):
                     location = post_resp.headers.get("Location")
                     if location:
@@ -1682,7 +1687,11 @@ class AlexaLogin:
                 "https://api.amazon.com/auth/token",
                 data=data,
             )
-        _LOGGER.debug("refresh response %s with \n%s", response, dumps(data))
+        _redacted = {
+            **data,
+            "source_token": "[REDACTED]" if data.get("source_token") else "",
+        }
+        _LOGGER.debug("refresh response %s with \n%s", response, dumps(_redacted))
         if response.status != 200:
             if self._debug:
                 _LOGGER.debug("Failed to refresh access token: %s", response)
@@ -2197,9 +2206,7 @@ class AlexaLogin:
             self._data["password"] = (
                 self._password + securitycode
                 if not password
-                else password + securitycode
-                if securitycode
-                else password
+                else password + securitycode if securitycode else password
             )
             if "rememberMe" in self._data:
                 self._data["rememberMe"] = "true"

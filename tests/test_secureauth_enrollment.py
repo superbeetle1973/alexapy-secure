@@ -27,9 +27,9 @@ def test_flows_generate_unique_verifiers_and_serials():
 
 def test_device_id_derived_from_serial():
     flow = EnrollmentFlow()
-    assert flow.device_id == (
-        flow.serial.encode() + b"23413249564c5635564d32573831"
-    ).hex()
+    assert (
+        flow.device_id == (flow.serial.encode() + b"23413249564c5635564d32573831").hex()
+    )
 
 
 def test_oauth_url_targets_selected_domain():
@@ -74,3 +74,32 @@ def test_parse_redirect_url_rejects_garbage():
     flow = EnrollmentFlow(domain="amazon.com")
     with pytest.raises(EnrollmentError):
         flow.parse_redirect_url("not a url at all")
+
+
+def test_parse_redirect_url_requires_https():
+    flow = EnrollmentFlow(domain="amazon.com")
+    with pytest.raises(EnrollmentError):
+        flow.parse_redirect_url(
+            "http://www.amazon.com/ap/maplanding?openid.oa2.authorization_code=abc"
+        )
+
+
+def test_parse_redirect_url_requires_exact_path():
+    flow = EnrollmentFlow(domain="amazon.com")
+    with pytest.raises(EnrollmentError):
+        flow.parse_redirect_url(
+            "https://www.amazon.com/evil/ap/maplanding-extra"
+            "?openid.oa2.authorization_code=abc"
+        )
+
+
+def test_unsupported_domain_rejected():
+    with pytest.raises(EnrollmentError):
+        EnrollmentFlow(domain="evil.example")
+
+
+def test_from_state_rejects_unsupported_domain():
+    with pytest.raises(EnrollmentError):
+        EnrollmentFlow.from_state(
+            {"domain": "evil.example", "serial": "S", "code_verifier": "v"}
+        )

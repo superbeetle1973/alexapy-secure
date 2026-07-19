@@ -41,6 +41,12 @@ _LOCALE_BY_TLD = {
     ".com.mx": "es_MX",
 }
 
+# Only these Amazon marketplace domains may be used. The domain is interpolated
+# into every auth endpoint and the login URL, so an unvalidated value would let
+# a mistyped or attacker-supplied domain receive the authorization code and PKCE
+# verifier. Reject anything not on this allowlist.
+ALLOWED_DOMAINS = frozenset(f"amazon{tld}" for tld in _LOCALE_BY_TLD)
+
 
 _APP_NAME = "Amazon Alexa"
 _CALL_VERSION = "2.2.556530.0"
@@ -88,6 +94,11 @@ class EnrollmentFlow:
         serial: str | None = None,
         code_verifier: str | None = None,
     ) -> None:
+        if domain not in ALLOWED_DOMAINS:
+            raise EnrollmentError(
+                f"Unsupported Amazon domain '{domain}'. Supported domains: "
+                + ", ".join(sorted(ALLOWED_DOMAINS))
+            )
         self.domain = domain
         self.serial = serial if serial else uuid4().hex.upper()
         self.code_verifier: str = (
@@ -161,7 +172,9 @@ class EnrollmentFlow:
             url = URL(pasted_url.strip())
         except (ValueError, TypeError) as ex:
             raise EnrollmentError(f"Could not parse the pasted URL: {ex}") from ex
-        if url.host is None or "/ap/maplanding" not in (url.path or ""):
+        if url.scheme != "https":
+            raise EnrollmentError("The pasted URL must be an https:// Amazon URL")
+        if url.path != "/ap/maplanding":
             raise EnrollmentError(
                 "The pasted URL does not look like an Amazon maplanding redirect"
             )
@@ -206,9 +219,7 @@ class EnrollmentFlow:
                 "domain": "Device",
                 "app_version": _CALL_VERSION,
                 "device_type": "A2IVLV5VM2W81",
-                "device_name": (
-                    f"%FIRST_NAME%'s%DUPE_STRATEGY_1ST%{_APP_NAME}"
-                ),
+                "device_name": (f"%FIRST_NAME%'s%DUPE_STRATEGY_1ST%{_APP_NAME}"),
                 "os_version": "16.6",
                 "device_serial": self.serial,
                 "device_model": "iPhone",
@@ -225,17 +236,26 @@ class EnrollmentFlow:
             "user_context_map": {"frc": frc},
             "requested_token_type": ["bearer", "mac_dms", "website_cookies"],
         }
-        async with session.post(
-            f"https://api.{self.domain}/auth/register",
-            json=payload,
-            headers={"Content-Type": "application/json"},
-            cookies={"frc": frc, "map-md": map_md},
-        ) as response:
-            if response.status != 200:
-                raise EnrollmentError(
-                    f"Device registration failed with HTTP {response.status}"
-                )
-            body = (await response.json(content_type=None)).get("response", {})
+        try:
+            async with session.post(
+                f"https://api.{self.domain}/auth/register",
+                json=payload,
+                headers={"Content-Type": "application/json"},
+                cookies={"frc": frc, "map-md": map_md},
+            ) as response:
+                status = response.status
+                try:
+                    parsed = await response.json(content_type=None)
+                except (json.JSONDecodeError, aiohttp.ClientError, ValueError) as ex:
+                    raise EnrollmentError(
+                        f"Device registration returned an unreadable response "
+                        f"(HTTP {status})"
+                    ) from ex
+        except aiohttp.ClientError as ex:
+            raise EnrollmentError(f"Device registration request failed: {ex}") from ex
+        if status != 200:
+            raise EnrollmentError(f"Device registration failed with HTTP {status}")
+        body = (parsed or {}).get("response", {})
         success = body.get("success")
         if not success:
             error = body.get("error", {})
@@ -243,9 +263,16 @@ class EnrollmentFlow:
                 "Device registration rejected: "
                 f"{error.get('code', 'unknown')} — {error.get('message', '')}"
             )
+        try:
+            refresh_token = success["tokens"]["bearer"]["refresh_token"]
+            mac_dms = success["tokens"]["mac_dms"]
+        except (KeyError, TypeError) as ex:
+            raise EnrollmentError(
+                "Device registration response was missing expected tokens"
+            ) from ex
         return DeviceCredentials(
-            refresh_token=success["tokens"]["bearer"]["refresh_token"],
-            mac_dms=success["tokens"]["mac_dms"],
+            refresh_token=refresh_token,
+            mac_dms=mac_dms,
             serial=self.serial,
             customer_id=success.get("extensions", {})
             .get("customer_info", {})
@@ -282,9 +309,7 @@ class TokenManager:
         self.expires_at: float = 0.0
         self._refresh_lock = asyncio.Lock()
 
-    async def async_refresh_access_token(
-        self, session: aiohttp.ClientSession
-    ) -> str:
+    async def async_refresh_access_token(self, session: aiohttp.ClientSession) -> str:
         """Mint a fresh access token from the refresh token."""
         form = dict(
             _TOKEN_FORM_BASE,

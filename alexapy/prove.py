@@ -34,6 +34,7 @@ import aiohttp
 
 from .secureauth import (
     DeviceCredentials,
+    EnrollmentError,
     EnrollmentFlow,
     TokenManager,
 )
@@ -96,18 +97,30 @@ def cmd_enroll_start(flow_path: Path, domain: str) -> None:
 
 
 async def cmd_enroll_finish(
-    store: CredentialStore, flow_path: Path, pasted_url: str
+    store: CredentialStore, flow_path: Path, pasted_url: str | None = None
 ) -> None:
     if not flow_path.exists():
         sys.exit(f"No in-progress flow at {flow_path}; run enroll-start first.")
     with open(flow_path, encoding="utf-8") as handle:
         flow = EnrollmentFlow.from_state(json.load(handle))
-    code = flow.parse_redirect_url(pasted_url)
-    print("Authorization code extracted; exchanging at /auth/register ...")
-    async with aiohttp.ClientSession(
-        headers={"User-Agent": _USER_AGENT}
-    ) as session:
-        creds = await flow.async_register(session, code)
+    # Read the pasted URL from stdin rather than argv so the short-lived
+    # authorization code never lands in shell history or the process list.
+    if not pasted_url:
+        pasted_url = input("Paste the full maplanding redirect URL: ").strip()
+    try:
+        code = flow.parse_redirect_url(pasted_url)
+        print("Authorization code extracted; exchanging at /auth/register ...")
+        async with aiohttp.ClientSession(
+            headers={"User-Agent": _USER_AGENT}
+        ) as session:
+            creds = await flow.async_register(session, code)
+    except EnrollmentError as ex:
+        # Terminal: the code is single-use and short-lived, so drop the flow
+        # state and make the operator restart rather than retry a dead code.
+        flow_path.unlink(missing_ok=True)
+        sys.exit(
+            f"Enrollment failed ({ex}); flow state cleared. Run enroll-start again."
+        )
     store.save(creds)
     flow_path.unlink(missing_ok=True)
     print(
@@ -119,9 +132,7 @@ async def cmd_enroll_finish(
 
 async def cmd_refresh(store: CredentialStore) -> None:
     manager = TokenManager(_require_creds(store))
-    async with aiohttp.ClientSession(
-        headers={"User-Agent": _USER_AGENT}
-    ) as session:
+    async with aiohttp.ClientSession(headers={"User-Agent": _USER_AGENT}) as session:
         token = await manager.async_refresh_access_token(session)
     print(
         f"PROOF refresh: OK — access token minted ({len(token)} chars),"
@@ -131,9 +142,7 @@ async def cmd_refresh(store: CredentialStore) -> None:
 
 async def cmd_cookies(store: CredentialStore) -> None:
     manager = TokenManager(_require_creds(store))
-    async with aiohttp.ClientSession(
-        headers={"User-Agent": _USER_AGENT}
-    ) as session:
+    async with aiohttp.ClientSession(headers={"User-Agent": _USER_AGENT}) as session:
         cookies = await manager.async_exchange_cookies(session)
     for domain, jar in cookies.items():
         print(f"PROOF cookies: OK — {domain}: {sorted(jar)}")
@@ -142,9 +151,7 @@ async def cmd_cookies(store: CredentialStore) -> None:
 async def cmd_probe(store: CredentialStore) -> None:
     creds = _require_creds(store)
     manager = TokenManager(creds)
-    async with aiohttp.ClientSession(
-        headers={"User-Agent": _USER_AGENT}
-    ) as session:
+    async with aiohttp.ClientSession(headers={"User-Agent": _USER_AGENT}) as session:
         cookies = await manager.async_exchange_cookies(session)
         jar = cookies.get(f".{creds.domain}", {})
         base = f"https://alexa.{creds.domain}"
@@ -159,9 +166,7 @@ async def cmd_probe(store: CredentialStore) -> None:
 
 async def cmd_deregister(store: CredentialStore) -> None:
     manager = TokenManager(_require_creds(store))
-    async with aiohttp.ClientSession(
-        headers={"User-Agent": _USER_AGENT}
-    ) as session:
+    async with aiohttp.ClientSession(headers={"User-Agent": _USER_AGENT}) as session:
         await manager.async_refresh_access_token(session)
         ok = await manager.async_deregister(session)
     if ok:
@@ -184,7 +189,11 @@ def main() -> None:
             "deregister",
         ],
     )
-    parser.add_argument("url", nargs="?", help="pasted maplanding URL for enroll-finish")
+    parser.add_argument(
+        "url",
+        nargs="?",
+        help="(discouraged) pasted maplanding URL; omit to be prompted on stdin",
+    )
     parser.add_argument("--domain", default="amazon.com")
     parser.add_argument("--store", default=str(DEFAULT_STORE))
     parser.add_argument("--flow-state", default=str(DEFAULT_FLOW_STATE))
@@ -194,8 +203,6 @@ def main() -> None:
     if args.command == "enroll-start":
         cmd_enroll_start(flow_path, args.domain)
     elif args.command == "enroll-finish":
-        if not args.url:
-            sys.exit('enroll-finish needs the pasted URL: prove enroll-finish "<URL>"')
         asyncio.run(cmd_enroll_finish(store, flow_path, args.url))
     elif args.command == "refresh":
         asyncio.run(cmd_refresh(store))
